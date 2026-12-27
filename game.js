@@ -45,14 +45,14 @@ const PEOPLE = {
     skin: '#9c796c', hair: '#232221', style: 'short',
     shirt: '#55555b', pants: '#35353a',
     portrait: 'portrait_intruder_b.jpg',
-    reach: true, sway: 1.9,
+    mallet: true, sway: 1.9,
   },
   intruder_c: {
     name: '横から入る人', tag: 'なぜか馴染んでいる',
     skin: '#8f7163', hair: '#4b4947', style: 'perm',
     shirt: '#7f6e69', apron: '#8a7b70', pants: '#4a4038',
     portrait: 'portrait_intruder_c.jpg',
-    lean: true, sway: 1.25,
+    mallet: true, lean: true, sway: 1.25,
   },
 };
 const INTRUDER_IDS = ['intruder_a', 'intruder_b', 'intruder_c'];
@@ -163,14 +163,8 @@ const Sound = {
     o.start(t); o.stop(t + dur + 0.04);
   },
   dosu(variant) {
-    if (variant === 'hand') {
-      // 手で打つ乱入者：ぺたっ、と軽い
-      this.noise(0.085, 640, 0.9, 0.24, 'bandpass');
-      this.tone(148, 82, 0.09, 0.18, 'sine');
-      return;
-    }
     if (variant === 'intruder') {
-      // 知らないおじさんの杵：ほんの少し軽く、高い「ぺたん」
+      // 乱入者の杵：ほんの少し軽く、高い「ぺたん」
       this.tone(128, 50, 0.20, 0.42, 'triangle');
       this.noise(0.13, 310, 0.8, 0.34, 'lowpass');
       this.noise(0.04, 1050, 1.2, 0.07, 'bandpass');
@@ -515,10 +509,9 @@ function startCycle(now) {
 }
 
 function hitImpact(now, actor) {
-  const def = PEOPLE[actor] || PEOPLE.tsukite;
+  // 乱入者は全員が杵を持つので、つき手（どすっ）か乱入者（ぺたん）のどちらか
   if (actor === 'tsukite') Sound.dosu();
-  else if (def.mallet) Sound.dosu('intruder');
-  else Sound.dosu('hand');
+  else Sound.dosu('intruder');
   sceneState.squish = 1;
   if (!S.chaos) showCue('はい', now, 240);
 }
@@ -706,7 +699,7 @@ function beatOf(id) {
   return b;
 }
 
-// この瞬間、その人が杵／手をどこまで下ろしているか（1=打音の瞬間、0=上げたまま）
+// この瞬間、その人が杵をどこまで下ろしているか（1=打音の瞬間、0=上げたまま）
 function beatTargetK(id, now) {
   const cyc = S.cycle;
   const b = sceneState.beat[id];
@@ -967,7 +960,7 @@ function updateScene(now, t, dt) {
   sceneState.turn *= Math.exp(-dt * 6);
   if (sceneState.turn < 0.002) sceneState.turn = 0;
 
-  // 打ち手ごとに、それぞれの時計で杵・手を動かす
+  // 打ち手ごとに、それぞれの時計で杵を動かす
   const active = !!(S.playing && S.cycle && !S.countdown && !(S.pauseUntil > now));
   const rate = active ? 42 : 6;
   const ids = ['tsukite'].concat(enteredIntruderIds());
@@ -1060,7 +1053,8 @@ function drawHead(ctx, id, t, ph) {
 function drawBody(ctx, id, t, ph, hang) {
   const def = PEOPLE[id];
   // 体の横に下ろす腕の側（'left' | 'right' | 'both' | 'none'）。
-  // 杵を持つ手・臼へ伸ばす手の側には下ろす腕を描かない（腕が3本に見えるのを防ぐ）
+  // 杵を持つ肩の側には下ろす腕を描かない（腕が3本に見えるのを防ぐ）
+  // （hang 省略時は結果画面の顔つき用：杵を描かないので両腕を下ろしたまま）
   if (hang === undefined) hang = id === 'kaeshite' ? 'none' : 'both';
   // 脚
   ctx.fillStyle = def.pants;
@@ -1100,20 +1094,12 @@ function drawBody(ctx, id, t, ph, hang) {
 }
 
 /* ---- 体の横に下ろす腕はどちら側か ----
-   杵を持つ手・臼へ伸ばす手の肩と「反対側」にだけ下ろした腕を1本描く。
-   杵の腕・伸ばす腕と合わせて必ず2本になる。 */
+   杵を持つ人は全員、杵の腕を出す外側の肩と「反対側」にだけ下ろした腕を1本描く。
+   杵の腕と合わせて必ず2本になる。 */
 function hangSideFor(id, pos, L) {
   if (id === 'kaeshite') return 'none';
-  const def = PEOPLE[id];
-  if (def.mallet) {
-    const out = pos.x < L.mx ? -1 : 1;   // 杵の腕を出す外側の肩
-    return out < 0 ? 'right' : 'left';   // 杵の腕と反対側に下ろす
-  }
-  if (def.reach || def.lean) {
-    const dir = L.mx >= pos.x ? 1 : -1;  // 臼へ伸ばす肩の向き
-    return dir > 0 ? 'left' : 'right';   // 伸ばす腕と反対側に下ろす
-  }
-  return 'both';
+  const out = pos.x < L.mx ? -1 : 1;   // 杵の腕を出す外側の肩
+  return out < 0 ? 'right' : 'left';   // 杵の腕と反対側に下ろす
 }
 
 function drawOne(ctx, id, pos, t, L) {
@@ -1216,7 +1202,7 @@ function drawKaeshiteArms(ctx, L, t, mochiY) {
   countArm('kaeshite', 2);
 }
 
-/* ---- 杵（つき手・杵を持つ乱入者） ---- */
+/* ---- 杵（つき手・乱入者全員） ---- */
 function drawMallet(ctx, id, pos, L, t, now) {
   const def = PEOPLE[id];
   const unit = L.unit * pos.sc;
@@ -1298,36 +1284,6 @@ function drawMallet(ctx, id, pos, L, t, now) {
   ctx.restore();
 }
 
-/* ---- 手を伸ばす人・横から入る人（手で打つ乱入者） ---- */
-function drawReachArm(ctx, id, pos, L, t, now, mochiY) {
-  const def = PEOPLE[id];
-  const unit = L.unit * pos.sc;
-  const ph = sceneState.phases[id] || 0;
-  const k = sceneState.k[id] != null ? sceneState.k[id] : 0.06;
-  const dir = L.mx >= pos.x ? 1 : -1;
-  const shX = pos.x + dir * 9.8 * unit, shY = pos.y - 63.5 * unit;
-  const tn = sceneState.turn;
-  const bob = Math.sin(t * (def.lean ? 1.15 : 0.9) + ph) * (1 - Math.min(1, k * 4));
-  // ふだんは餅の上でうろつき、自分の番に k=1 で餅へ落ちる
-  const reachFrac = 0.66 + 0.05 * k;
-  const px = pos.x + (L.mx - pos.x) * reachFrac - dir * 2 * unit * k + bob * 1.6 * unit + tn * 4 * unit;
-  const py = mochiY - (24 * (1 - k) + 1) * unit + bob * 1.3 * unit - tn * 5 * unit;
-  ctx.save();
-  ctx.globalAlpha = pos.alpha;
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = def.shirt;
-  ctx.lineWidth = 5.4 * unit;
-  ctx.beginPath(); ctx.moveTo(shX, shY); ctx.lineTo(px - dir * 4 * unit, py); ctx.stroke();
-  countArm(id);
-  ctx.translate(px, py);
-  ctx.rotate(dir * 0.85);
-  ctx.fillStyle = def.skin;
-  ctx.beginPath(); ctx.ellipse(0, 0, 4.1 * unit, 2.9 * unit, 0, 0, 6.2832); ctx.fill();
-  ctx.fillStyle = shade(def.skin, 0.84);
-  ctx.beginPath(); ctx.ellipse(-dir * 3.0 * unit, 1.7 * unit, 1.6 * unit, 1.1 * unit, 0.4 * dir, 0, 6.2832); ctx.fill();
-  ctx.restore();
-}
-
 /* ---- シーン全体の描画 ---- */
 function drawScene(t, now) {
   const ctx = el.ctx;
@@ -1369,17 +1325,15 @@ function drawScene(t, now) {
   // 臼と餅
   drawMortar(ctx, L, t, now);
 
-  // 手・杵（臼より手前）
+  // 手・杵（臼より手前）：乱入者も全員が木の杵を振る
   const mochiY = L.mTop + 0.43 * L.mh;
   drawKaeshiteArms(ctx, L, t, mochiY);
   for (let slot = 2; slot >= 0; slot--) {
     if (!S.entered[slot]) continue;
     const id = S.intruders[slot];
-    const def = PEOPLE[id];
     const pos = intruderPos(slot, L, now);
     if (pos.alpha < 0.12) continue;
-    if (def.mallet) drawMallet(ctx, id, pos, L, t, now);
-    else drawReachArm(ctx, id, pos, L, t, now, mochiY);
+    drawMallet(ctx, id, pos, L, t, now);
   }
   drawMallet(ctx, 'tsukite', { x: L.W * STAGE.tsukite.x, y: L.H * STAGE.tsukite.g, sc: STAGE.tsukite.sc, alpha: 1 }, L, t, now);
 
