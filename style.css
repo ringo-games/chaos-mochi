@@ -343,10 +343,11 @@ button { font-family: inherit; color: inherit; }
   background: #5d5446;
   border-radius: 1px;
 }
-/* ど真ん中（50%）の的：くすんだセージの帯＋濃い縁＋中央の細い目印。
-   幅は今の周期の判定幅（±11%）を一定速度の目盛りに換算したもの（JSが合わせる）。 */
+/* 左寄り（25%）の的：くすんだセージの帯＋濃い縁＋中央の細い目印。
+   左辺・幅は今の周期の判定幅（±max(20%×周期, 160ms)）を一定速度の目盛りに換算したもの（JSが合わせる）。
+   初期値は序盤 1450ms のとき（片側 12.08% → left 12.92% / width 24.17%）。 */
 .timing-zone {
-  position: absolute; left: 45.57%; width: 8.86%; top: 4px; bottom: 4px;
+  position: absolute; left: 12.92%; width: 24.17%; top: 4px; bottom: 4px;
   border: 2px solid #45493a;
   border-radius: 2px;
   background: rgba(163, 173, 137, .85);
@@ -364,13 +365,14 @@ button { font-family: inherit; color: inherit; }
   box-shadow: 0 0 0 2px rgba(69, 73, 58, .26);
   transform: scale(1.07);
 }
-/* 流れてくる打音の印：左から＝元のつき手（こげ茶）、右から＝乱入者（黄土色）。
+/* 流れてくる打音の印：どれも右端（100%）から左の的（25%）へ一方向。
+   色で打ち手を見分ける：つき手（元の人）＝こげ茶、乱入者＝黄土色。
    明るい縁＋細い濃い縁の二重縁で和紙の帯の上でもくっきり。 */
 .timing-note {
   --hit: #3a3026;
   --hit-edge: #f6f2e6;
   --hit-ring: rgba(58, 48, 38, .45);
-  position: absolute; top: 6px; left: 0%;
+  position: absolute; top: 6px; left: 100%;
   width: 3px; height: 22px; margin-left: -1.5px;
   border-radius: 1.5px;
   background: var(--hit);

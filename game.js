@@ -219,12 +219,18 @@ const S = {
 };
 
 /* ---------------- テンポと判定 ---------------- */
-const GOOD_HALF = 0.11;      // 「ちょうどいい」の幅（±11%）
-const EDGE = 0.08;           // 杵が下りている端（はさまれた）
+const GOOD_HALF = 0.20;      // 「ちょうどいい」の幅（±20%）
+const GOOD_MIN_MS = 160;     // 速い間隔でも必ず残す「ちょうどいい」の最低幅（±160ms）
+const EDGE = 0.06;           // 杵が下りている端（はさまれた）
 const CALM_T = 1450;         // 序盤（0〜7回）の周期 ms
-const LEAD_MS = 1800;        // 目盛りの印が端からど真ん中の的に届くまでの時間（一定の速さ）
+const LEAD_MS = 1800;        // 目盛りの印が右端（100%）から左の的に届くまでの時間（一定の速さ）
 const NOTE_TAIL_MS = 120;    // 印が的を通り過ぎてから消えるまでの猶予 ms
+const TARGET_PCT = 25;       // 的の中心（レール左寄りの 25%）
 const PLAN_AHEAD = 6;        // 先読みしておく予定打音の数（いまの周期＋キュー＝最大6枚）
+
+// 「ちょうどいい」の許容幅（ms・片側）。周期の ±GOOD_HALF と最低幅 GOOD_MIN_MS の大きいほう。
+// 判定（onTap）と的の幅表示（gaugeHalfPct）は必ずこの同じ値を使う。
+function goodHalfMs(dur) { return Math.max(GOOD_HALF * dur, GOOD_MIN_MS); }
 
 // 始まる前の静かなカウントダウン（計 2.9 秒）
 const COUNT_STEPS = [
@@ -289,9 +295,14 @@ function onTap() {
   const u = (now - S.cycle.start) / S.cycle.dur;
   let kind;
   if (u < EDGE || u > 1 - EDGE) kind = 'caught';
-  else if (u < 0.5 - GOOD_HALF) kind = 'early';
-  else if (u > 0.5 + GOOD_HALF) kind = 'late';
-  else kind = 'good';
+  else {
+    // 打つ瞬間（周期のちょうど真ん中）からのずれ ms で判定。許容幅は表示と同じ goodHalfMs()。
+    const dt = now - (S.cycle.start + S.cycle.dur * 0.5);
+    const half = goodHalfMs(S.cycle.dur);
+    if (dt < -half) kind = 'early';
+    else if (dt > half) kind = 'late';
+    else kind = 'good';
+  }
   resolveTurn(kind, now);
 }
 
@@ -382,7 +393,7 @@ function chaosBase(count) {
    ペアごとに位相 phi が少しずつずれていく（phi = つき手の打音から乱入者の打音までの割合）。
    phi が可動域の端まで来たら向きを変えるので、近づいたり離れたりしながら
    だんだん噛み合わなくなっていく。両側とも MIN_GAP を残すので、読めない連打にはならない。 */
-const MIN_GAP = 560;        // 打音どうしの最短間隔 ms（読める余地を残す）
+const MIN_GAP = 780;        // 打音どうしの最短間隔 ms（読める余地を残す・テンポも緩やか）
 const MAX_GAP = 2050;       // 長すぎる間も切る
 const DRIFT_STEP = 0.058;   // 1ペアごとに位相がずれる量（周期に対する割合）
 const PHI_START = 0.5;      // 3人目が来た直後は均等（元 → 3人目）
@@ -474,27 +485,30 @@ function resetPlanQueue() {
 
 const TAG_TEXT = { rush: '連撃', long: '長い間', feint: 'フェイント', drift: 'ずれ' };
 
-/* ---------------- 下の目盛り（太鼓式・一定の速さで真ん中の的へ） ----------------
-   打音の印は、どれも「打つ瞬間（打音と打音の間のちょうど真ん中）＝ dt 0」に
-   レールの 50% へ届くよう、端から 50% までをいつも同じ時間（LEAD_MS）で流れる。
-     - つき手（元の人）: 左の端 0% → 50%（こげ茶 #3a3026）
-     - 乱入者        : 右の端 100% → 50%（黄土色 #b8762c）
+/* ---------------- 下の目盛り（太鼓式・右から左への一方向） ----------------
+   本物の太鼓の達人と同じく、打音の印はどれも右端（100%）から左寄りの的（TARGET_PCT=25%）へ
+   一定の速さで流れてくる。色で打ち手は見分ける：
+     - つき手（元の人）: こげ茶 #3a3026
+     - 乱入者        : 黄土色 #b8762c
+   打つ瞬間（打音と打音の間のちょうど真ん中）＝ dt 0 に的の中心へ届くよう、
+   右端から的までをいつも同じ時間（LEAD_MS）で流れる。
+     x(dt) = TARGET_PCT + (100 - TARGET_PCT) * dt / LEAD_MS
    速さは変わらないので、打音の間隔（テンポ）の変化は印どうしの間隔に出る。
-   的（ちょうどいい帯）の幅は、いまの周期の判定幅（±GOOD_HALF × 周期）を
-   この一定速度の目盛りに換算したもの。印が的に入ってタップすれば「ちょうどいい」。 */
-function gaugePosFor(dt, intruder) {
-  return intruder ? 50 * (1 + dt / LEAD_MS) : 50 * (1 - dt / LEAD_MS);
+   的（ちょうどいい帯）の幅は、いまの許容幅 goodHalfMs(周期) をこの一定速度の目盛りに
+   換算したもの。印が的に入ってタップすれば必ず「ちょうどいい」。 */
+function gaugePosFor(dt) {
+  return TARGET_PCT + (100 - TARGET_PCT) * dt / LEAD_MS;
 }
 
 function gaugeHalfPct(dur) {
-  return 50 * GOOD_HALF * dur / LEAD_MS;   // レール幅に対する片側の幅（%）
+  return (100 - TARGET_PCT) * goodHalfMs(dur) / LEAD_MS;   // レール幅に対する片側の幅（%）
 }
 
-// 的（ちょうどいい帯）を、今の周期の判定幅に合わせて真ん中 50% に置く
+// 的（ちょうどいい帯）を、今の周期の許容幅に合わせて左寄り TARGET_PCT に置く
 function setGaugeZone(dur) {
   if (!el.timingZone) return;
   const half = gaugeHalfPct(dur);
-  el.timingZone.style.left = (50 - half).toFixed(2) + '%';
+  el.timingZone.style.left = (TARGET_PCT - half).toFixed(2) + '%';
   el.timingZone.style.width = (half * 2).toFixed(2) + '%';
 }
 
@@ -527,11 +541,11 @@ function updateGaugeNotes(now) {
   let i = 0;
   for (const b of beats) {
     const dt = b.t - now;
-    if (dt > LEAD_MS) continue;                               // まだ端の外
-    if (dt < -(GOOD_HALF * b.dur + NOTE_TAIL_MS)) continue;   // 的を通り過ぎた
+    if (dt > LEAD_MS) continue;                               // まだ右端の外
+    if (dt < -(goodHalfMs(b.dur) + NOTE_TAIL_MS)) continue;   // 的を通り過ぎた
     if (i >= notes.length) break;
     const intruder = b.actor !== 'tsukite';
-    const x = gaugePosFor(dt, intruder);
+    const x = gaugePosFor(dt);
     const n = notes[i++];
     n.style.left = x.toFixed(2) + '%';
     n.classList.toggle('intruder', intruder);
@@ -1498,7 +1512,7 @@ function frame(ts) {
       if (!el.stageCaption.hidden && now > S.captionUntil) el.stageCaption.hidden = true;
       if (!el.stageTag.hidden && now > S.tagUntil) el.stageTag.hidden = true;
 
-      // 目盛りの印（一定の速さで端から真ん中の的へ。今の周期＋先読みキューから毎フレーム計算）
+      // 目盛りの印（一定の速さで右端から左の的へ。今の周期＋先読みキューから毎フレーム計算）
       if (S.cycle && !S.pauseUntil && !S.countdown && !S.ended) {
         el.timing.classList.remove('dim');
         updateGaugeNotes(now);
@@ -1677,11 +1691,11 @@ window.__MOCHI__ = {
       ensurePlanQueue();
     }
   },
-  consts() { return { GOOD_HALF, EDGE, CALM_T, LEAD_MS, NOTE_TAIL_MS, PLAN_AHEAD }; },
+  consts() { return { GOOD_HALF, GOOD_MIN_MS, EDGE, CALM_T, LEAD_MS, NOTE_TAIL_MS, TARGET_PCT, MIN_GAP, MAX_GAP, DRIFT_STEP, PHI_START, PLAN_AHEAD }; },
   gauge() {
     const z = el.timingZone;
     return {
-      lead: LEAD_MS, goodHalf: GOOD_HALF,
+      lead: LEAD_MS, goodHalf: GOOD_HALF, goodMinMs: GOOD_MIN_MS, target: TARGET_PCT,
       snap: S.gaugeSnap,
       zone: z ? { left: parseFloat(z.style.left), width: parseFloat(z.style.width), flash: z.classList.contains('flash') } : null,
       cycle: S.cycle ? { dur: S.cycle.dur, actor: S.cycle.actor, beatAt: S.cycle.start + S.cycle.dur * 0.5, start: S.cycle.start } : null,
