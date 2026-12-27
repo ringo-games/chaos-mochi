@@ -105,9 +105,9 @@ const el = {
   stageFrame: $('stageFrame'), canvas: $('stage'),
   stageTag: $('stageTag'), stageCaption: $('stageCaption'), captionMain: $('captionMain'), captionSub: $('captionSub'),
   countdown: $('countdown'), countdownMain: $('countdownMain'), countdownSub: $('countdownSub'),
-  cueChip: $('cueChip'), judge: $('judge'), timing: $('timing'), timingMarker: $('timingMarker'),
+  cueChip: $('cueChip'), judge: $('judge'), timing: $('timing'),
   timingZone: document.querySelector('#timing .timing-zone'),
-  timingNext: $('timingNext'), timingAfter: $('timingAfter'),
+  timingNotes: Array.prototype.slice.call(document.querySelectorAll('#timing .timing-note')),
   cueLine: $('cueLine'), tapZone: $('tapZone'),
   resTitle: $('resTitle'), resLine: $('resLine'), resCount: $('resCount'), resCombo: $('resCombo'), resBest: $('resBest'),
   resFace: $('resFace'), resFaceCap: $('resFaceCap'), resNote: $('resNote'),
@@ -204,6 +204,11 @@ const S = {
   nextHitActor: 'tsukite',
   endActor: null,
   rhythm: null,           // 交互打ち＋ズレのリズム状態 {phi, dir, pairs, cursor}
+  planQueue: [],          // 先読みの予定打音（これから順に使う）
+  planState: null,        // 先読み用のリズム状態（コピー）
+  planTailActor: 'tsukite',
+  gaugeSnap: null,        // 目盛りの印の最新の描画値（検証用）
+  zoneFlashUntil: 0,
   hitLog: [],             // 打音の記録（検証用）
   judgeUntil: 0, cueUntil: 0, captionUntil: 0, tagUntil: 0,
   shakeUntil: 0,
@@ -217,6 +222,9 @@ const S = {
 const GOOD_HALF = 0.11;      // 「ちょうどいい」の幅（±11%）
 const EDGE = 0.08;           // 杵が下りている端（はさまれた）
 const CALM_T = 1450;         // 序盤（0〜7回）の周期 ms
+const LEAD_MS = 1800;        // 目盛りの印が端からど真ん中の的に届くまでの時間（一定の速さ）
+const NOTE_TAIL_MS = 120;    // 印が的を通り過ぎてから消えるまでの猶予 ms
+const PLAN_AHEAD = 6;        // 先読みしておく予定打音の数（いまの周期＋キュー＝最大6枚）
 
 // 始まる前の静かなカウントダウン（計 2.9 秒）
 const COUNT_STEPS = [
@@ -309,7 +317,13 @@ function startGame() {
   S.lastActor = 'tsukite';
   S.cycle = null;
   S.judgeUntil = 0; S.cueUntil = 0; S.captionUntil = 0; S.tagUntil = 0; S.shakeUntil = 0;
+  S.zoneFlashUntil = 0;
   el.judge.hidden = true; el.cueChip.hidden = true; el.stageCaption.hidden = true; el.stageTag.hidden = true;
+  // 目盛り：的を序盤の判定幅に戻し、印を消して先読みを組み直す
+  resetPlanQueue();
+  setGaugeZone(CALM_T);
+  if (el.timingZone) el.timingZone.classList.remove('flash');
+  hideGaugeNotes();
 
   resetCharacters();
   el.cueLine.textContent = '静かに、構える';
@@ -397,13 +411,15 @@ function stepPhi(phi, dir, P) {
   return [p, dir];
 }
 
-function planNextCycle(hitActor) {
+// 交互打ちの「次の1打」を、先読み用の状態（コピー）から決める。
+// 本番の状態とは切り離し、S.planState だけを進めるので、何度でも先読みできる。
+function planCycleFromState(hitActor) {
   const base = chaosBase(S.count);
   // 0〜7回：まだ二人。つき手ひとりが静かに 1450ms で打つ
-  if (!S.chaos || !S.rhythm) {
-    return { dur: CALM_T, kind: 'calm', actor: 'tsukite', feint: false, after: { actor: 'tsukite', dur: CALM_T } };
+  if (!S.chaos || !S.planState) {
+    return { dur: CALM_T, kind: 'calm', actor: 'tsukite', feint: false, rhythm: null };
   }
-  const R = S.rhythm;
+  const R = S.planState;
   const list = enteredIntruderIds();
   const P = base * 2;                 // 一人の打ち手が一周する時間（ペア周期）
   let phi = R.phi, dir = R.dir, cursor = R.cursor, pairs = R.pairs;
@@ -421,23 +437,11 @@ function planNextCycle(hitActor) {
     gap = (1 - phi) * P;
   }
 
-  // その次の打音（目盛りの先読み用）
-  let afterActor, afterGap;
-  if (upcoming === 'tsukite') {
-    const r = stepPhi(phi, dir, P);
-    afterActor = list[cursor % list.length];
-    afterGap = r[0] * P;
-  } else {
-    afterActor = 'tsukite';
-    afterGap = (1 - phi) * P;
-  }
-
-  // コミット
+  // 計画用の状態を進める
   R.phi = phi; R.dir = dir; R.cursor = cursor; R.pairs = pairs;
 
   // ほんの少しだけ揺らす（±2.5%）
   gap = clampGap(gap * (0.975 + Math.random() * 0.05));
-  afterGap = clampGap(afterGap * (0.975 + Math.random() * 0.05));
 
   // 種類（タグは左上に小さく）
   let kind = 'normal';
@@ -447,39 +451,115 @@ function planNextCycle(hitActor) {
   let feint = false;
   if (S.count >= 12 && kind !== 'rush' && Math.random() < 0.10) { kind = 'feint'; feint = true; }
 
-  return { dur: gap, kind, actor: upcoming, feint, after: { actor: afterActor, dur: afterGap } };
+  return { dur: gap, kind, actor: upcoming, feint, rhythm: { phi, dir, pairs, cursor } };
+}
+
+// 先読みの予定打音を PLAN_AHEAD 本ぶん保つ（実際に使う順と同じ列）
+function ensurePlanQueue() {
+  if (!S.planQueue) S.planQueue = [];
+  while (S.planQueue.length < PLAN_AHEAD) {
+    const p = planCycleFromState(S.planTailActor);
+    S.planQueue.push(p);
+    S.planTailActor = p.actor;
+  }
+}
+
+// 予定を組み直す（ゲーム開始時・乱入で状況が変わったとき）
+function resetPlanQueue() {
+  S.planQueue = [];
+  S.planState = S.rhythm ? { phi: S.rhythm.phi, dir: S.rhythm.dir, pairs: S.rhythm.pairs, cursor: S.rhythm.cursor } : null;
+  S.planTailActor = S.nextHitActor || 'tsukite';
+  ensurePlanQueue();
 }
 
 const TAG_TEXT = { rush: '連撃', long: '長い間', feint: 'フェイント', drift: 'ずれ' };
 
-// 下の目盛り：これから落ちる打音（次＝直後、その次＝先読み）を色分けして置く
-function updateTimingLayout(cyc) {
-  const afterDur = cyc.after ? cyc.after.dur : cyc.dur;
-  const total = cyc.dur + afterDur;
-  const nextPct = (cyc.dur / total) * 100;
-  cyc.barTotal = total;
-  if (el.timingZone) {
-    el.timingZone.style.left = (0.39 * nextPct).toFixed(2) + '%';
-    el.timingZone.style.width = (0.22 * nextPct).toFixed(2) + '%';
+/* ---------------- 下の目盛り（太鼓式・一定の速さで真ん中の的へ） ----------------
+   打音の印は、どれも「打つ瞬間（打音と打音の間のちょうど真ん中）＝ dt 0」に
+   レールの 50% へ届くよう、端から 50% までをいつも同じ時間（LEAD_MS）で流れる。
+     - つき手（元の人）: 左の端 0% → 50%（こげ茶 #3a3026）
+     - 乱入者        : 右の端 100% → 50%（黄土色 #b8762c）
+   速さは変わらないので、打音の間隔（テンポ）の変化は印どうしの間隔に出る。
+   的（ちょうどいい帯）の幅は、いまの周期の判定幅（±GOOD_HALF × 周期）を
+   この一定速度の目盛りに換算したもの。印が的に入ってタップすれば「ちょうどいい」。 */
+function gaugePosFor(dt, intruder) {
+  return intruder ? 50 * (1 + dt / LEAD_MS) : 50 * (1 - dt / LEAD_MS);
+}
+
+function gaugeHalfPct(dur) {
+  return 50 * GOOD_HALF * dur / LEAD_MS;   // レール幅に対する片側の幅（%）
+}
+
+// 的（ちょうどいい帯）を、今の周期の判定幅に合わせて真ん中 50% に置く
+function setGaugeZone(dur) {
+  if (!el.timingZone) return;
+  const half = gaugeHalfPct(dur);
+  el.timingZone.style.left = (50 - half).toFixed(2) + '%';
+  el.timingZone.style.width = (half * 2).toFixed(2) + '%';
+}
+
+// これから届く打音の一覧（いまの周期＋先読みキュー）。時刻は「打つ瞬間」＝周期の真ん中
+function upcomingBeats() {
+  const out = [];
+  if (!S.cycle) return out;
+  let t = S.cycle.start;
+  out.push({ t: t + S.cycle.dur * 0.5, dur: S.cycle.dur, actor: S.cycle.actor });
+  t += S.cycle.dur;
+  if (S.planQueue) {
+    for (const p of S.planQueue) {
+      out.push({ t: t + p.dur * 0.5, dur: p.dur, actor: p.actor });
+      t += p.dur;
+    }
   }
-  if (el.timingNext) {
-    el.timingNext.style.left = nextPct.toFixed(2) + '%';
-    el.timingNext.classList.toggle('intruder', cyc.actor !== 'tsukite');
+  return out;
+}
+
+function hideGaugeNotes() {
+  if (el.timingNotes) for (const n of el.timingNotes) n.classList.add('off');
+  S.gaugeSnap = null;
+}
+
+// 印を毎フレーム動かす：x は dt（打つ瞬間までの残り ms）だけで決まる＝一定の速さ
+function updateGaugeNotes(now) {
+  const notes = el.timingNotes || [];
+  const beats = upcomingBeats();
+  const snap = [];
+  let i = 0;
+  for (const b of beats) {
+    const dt = b.t - now;
+    if (dt > LEAD_MS) continue;                               // まだ端の外
+    if (dt < -(GOOD_HALF * b.dur + NOTE_TAIL_MS)) continue;   // 的を通り過ぎた
+    if (i >= notes.length) break;
+    const intruder = b.actor !== 'tsukite';
+    const x = gaugePosFor(dt, intruder);
+    const n = notes[i++];
+    n.style.left = x.toFixed(2) + '%';
+    n.classList.toggle('intruder', intruder);
+    n.classList.toggle('past', dt < 0);
+    n.classList.remove('off');
+    snap.push({ t: Math.round(b.t * 10) / 10, dt: Math.round(dt * 10) / 10, dur: Math.round(b.dur * 10) / 10, actor: b.actor, x: Math.round(x * 100) / 100 });
   }
-  if (el.timingAfter) {
-    el.timingAfter.style.left = '100%';
-    el.timingAfter.classList.toggle('intruder', !!cyc.after && cyc.after.actor !== 'tsukite');
-  }
+  for (; i < notes.length; i++) notes[i].classList.add('off');
+  S.gaugeSnap = { now: Math.round(now * 10) / 10, notes: snap };
 }
 
 function startCycle(now) {
   const hitActor = S.nextHitActor || 'tsukite';
-  const p = planNextCycle(hitActor);
+  // 先読みキューから今回の1打を取り出す（実際に使う順＝印で見せていた順）
+  const p = (S.planQueue && S.planQueue.length) ? S.planQueue.shift() : planCycleFromState(hitActor);
+  ensurePlanQueue();
+  // 使ったリズム状態をデバッグ用の S.rhythm にも反映
+  if (p.rhythm && S.rhythm) {
+    S.rhythm.phi = p.rhythm.phi; S.rhythm.dir = p.rhythm.dir;
+    S.rhythm.pairs = p.rhythm.pairs; S.rhythm.cursor = p.rhythm.cursor;
+  }
+  const nextPlan = S.planQueue[0];
   S.lastKind = p.kind;
   S.lastActor = hitActor;
   S.cycle = {
     start: now, dur: p.dur, kind: p.kind, feint: p.feint, resolved: false, peta: false,
-    prev: hitActor, actor: p.actor, after: p.after,
+    prev: hitActor, actor: p.actor,
+    after: nextPlan ? { actor: nextPlan.actor, dur: nextPlan.dur } : { actor: p.actor, dur: p.dur },
   };
   S.cycleSeq = (S.cycleSeq || 0) + 1;
   S.cycle.seq = S.cycleSeq;
@@ -504,8 +584,8 @@ function startCycle(now) {
   const tag = TAG_TEXT[p.kind];
   if (tag) { el.stageTag.textContent = tag; el.stageTag.hidden = false; S.tagUntil = now + p.dur; }
   else { el.stageTag.hidden = true; }
-  // 目盛りの配置
-  updateTimingLayout(S.cycle);
+  // 目盛り：的の幅を今の周期の判定幅に合わせる
+  setGaugeZone(S.cycle.dur);
 }
 
 function hitImpact(now, actor) {
@@ -525,6 +605,7 @@ function resolveTurn(kind, now) {
     sceneState.turn = 1;
     Sound.peta(S.cycle.actor !== 'tsukite');
     showJudge('ちょうどいい', 'good', now);
+    S.zoneFlashUntil = now + 240;   // 的に当たった瞬間、的がごく淡く脈打つ
     // 三人目・四人目・五人目
     for (let i = 0; i < INTRUSION_AT.length; i++) {
       if (S.count === INTRUSION_AT[i] && !S.entered[i]) S.pendingIntrusion = i;
@@ -566,6 +647,7 @@ function beginIntrusion(slotIdx, now) {
   S.cycle = null;
   // 一拍おいて、元の人の一打から交互打ちが始まる
   S.nextHitActor = 'tsukite';
+  resetPlanQueue();
   // 乱入者も自分の時計を持つ（入った直後は自分のペースで揺れている）
   const b = beatOf(id);
   b.ownPeriod = 2 * chaosBase(S.count) * (0.94 + Math.random() * 0.12);
@@ -1416,16 +1498,15 @@ function frame(ts) {
       if (!el.stageCaption.hidden && now > S.captionUntil) el.stageCaption.hidden = true;
       if (!el.stageTag.hidden && now > S.tagUntil) el.stageTag.hidden = true;
 
-      // 目盛りのマーカー（目盛りは「今の間＋次の間」の長さ。次の打音の印まで進む）
-      if (S.cycle && !S.pauseUntil && !S.countdown) {
-        const total = S.cycle.barTotal || S.cycle.dur;
-        const uBar = Math.min(1, (now - S.cycle.start) / total);
+      // 目盛りの印（一定の速さで端から真ん中の的へ。今の周期＋先読みキューから毎フレーム計算）
+      if (S.cycle && !S.pauseUntil && !S.countdown && !S.ended) {
         el.timing.classList.remove('dim');
-        el.timingMarker.style.left = (uBar * 100) + '%';
+        updateGaugeNotes(now);
       } else {
         el.timing.classList.add('dim');
-        el.timingMarker.style.left = '0%';
+        hideGaugeNotes();
       }
+      if (el.timingZone) el.timingZone.classList.toggle('flash', now < S.zoneFlashUntil);
     }
 
     updateScene(now, t, dt);
@@ -1525,6 +1606,9 @@ function init() {
   } catch (e) { console.warn('2d context failed', e); }
 
   buildBlobShadow();
+  // 目盛り：的を序盤の判定幅に置いて、印は隠しておく
+  setGaugeZone(CALM_T);
+  hideGaugeNotes();
   loadImages();
   bindEvents();
   refreshTitle();
@@ -1582,7 +1666,29 @@ window.__MOCHI__ = {
     }
     return out;
   },
-  setPhi(phi, dir) { if (S.rhythm) { S.rhythm.phi = phi; if (dir) S.rhythm.dir = dir; } },
+  setPhi(phi, dir) {
+    if (!S.rhythm) return;
+    S.rhythm.phi = phi; if (dir) S.rhythm.dir = dir;
+    if (S.planState) {
+      // 先読みも含めて組み直す（デバッグ用）
+      S.planQueue = [];
+      S.planState = { phi: S.rhythm.phi, dir: S.rhythm.dir, pairs: S.rhythm.pairs, cursor: S.rhythm.cursor };
+      S.planTailActor = S.nextHitActor || 'tsukite';
+      ensurePlanQueue();
+    }
+  },
+  consts() { return { GOOD_HALF, EDGE, CALM_T, LEAD_MS, NOTE_TAIL_MS, PLAN_AHEAD }; },
+  gauge() {
+    const z = el.timingZone;
+    return {
+      lead: LEAD_MS, goodHalf: GOOD_HALF,
+      snap: S.gaugeSnap,
+      zone: z ? { left: parseFloat(z.style.left), width: parseFloat(z.style.width), flash: z.classList.contains('flash') } : null,
+      cycle: S.cycle ? { dur: S.cycle.dur, actor: S.cycle.actor, beatAt: S.cycle.start + S.cycle.dur * 0.5, start: S.cycle.start } : null,
+      queue: (S.planQueue || []).map((p) => ({ dur: Math.round(p.dur * 10) / 10, actor: p.actor, kind: p.kind })),
+      dim: el.timing ? el.timing.classList.contains('dim') : null,
+    };
+  },
   freeze(on) { setFrozen(!!on); },
   skipCountdown() { if (S.countdown) { S.countdown.start = performance.now() - COUNT_TOTAL - 1; } },
   audio() { return { ctx: !!Sound.ctx, state: Sound.ctx ? Sound.ctx.state : null, muted: Sound.muted }; },

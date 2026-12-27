@@ -343,12 +343,14 @@ button { font-family: inherit; color: inherit; }
   background: #5d5446;
   border-radius: 1px;
 }
-/* ちょうどいい幅：くすんだセージの帯＋濃い縁＋中央の目印 */
+/* ど真ん中（50%）の的：くすんだセージの帯＋濃い縁＋中央の細い目印。
+   幅は今の周期の判定幅（±11%）を一定速度の目盛りに換算したもの（JSが合わせる）。 */
 .timing-zone {
-  position: absolute; left: 39%; width: 22%; top: 4px; bottom: 4px;
+  position: absolute; left: 45.57%; width: 8.86%; top: 4px; bottom: 4px;
   border: 2px solid #45493a;
   border-radius: 2px;
   background: rgba(163, 173, 137, .85);
+  transition: background-color .18s linear, box-shadow .18s linear, transform .12s ease-out;
 }
 .timing-zone::after {
   content: "";
@@ -356,38 +358,35 @@ button { font-family: inherit; color: inherit; }
   width: 1px; margin-left: -.5px;
   background: rgba(50, 54, 40, .55);
 }
-/* これから落ちる打音の印：こげ茶＝元のつき手、黄土色＝乱入者。どちらも明るい縁＋細い濃い縁で立たせる */
-.timing-hit {
+/* 的に当たった瞬間、ごく淡く脈打つ */
+.timing-zone.flash {
+  background: rgba(198, 207, 170, .96);
+  box-shadow: 0 0 0 2px rgba(69, 73, 58, .26);
+  transform: scale(1.07);
+}
+/* 流れてくる打音の印：左から＝元のつき手（こげ茶）、右から＝乱入者（黄土色）。
+   明るい縁＋細い濃い縁の二重縁で和紙の帯の上でもくっきり。 */
+.timing-note {
   --hit: #3a3026;
   --hit-edge: #f6f2e6;
   --hit-ring: rgba(58, 48, 38, .45);
-  position: absolute; top: 6px; left: 100%;
+  position: absolute; top: 6px; left: 0%;
   width: 3px; height: 22px; margin-left: -1.5px;
   border-radius: 1.5px;
   background: var(--hit);
   box-shadow: 0 0 0 1px var(--hit-edge), 0 0 0 2px var(--hit-ring);
-  transition: background-color .15s linear;
+  will-change: left;
 }
-.timing-hit::before {
-  content: "";
-  position: absolute; left: 50%; top: -6px;
+.timing-note::before {
+  content: ""; position: absolute; left: 50%; top: -6px;
   width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%;
   background: var(--hit);
   box-shadow: inherit;
 }
-.timing-hit.intruder { --hit: #b8762c; --hit-edge: #fff9ec; --hit-ring: rgba(122, 70, 18, .8); }
-.timing.dim .timing-hit { opacity: .45; }
-/* 動く目盛り（今の位置を示す縦の針） */
-.timing-marker {
-  position: absolute; top: 2px; left: 0;
-  width: 3px; height: 30px;
-  margin-left: -1.5px;
-  border-radius: 1px;
-  background: #26241f;
-  box-shadow: 0 0 0 1px rgba(247, 243, 232, .95), 0 0 0 2px rgba(38, 36, 31, .55);
-  will-change: transform;
-}
-.timing.dim .timing-marker { opacity: .25; }
+.timing-note.intruder { --hit: #b8762c; --hit-edge: #fff9ec; --hit-ring: rgba(122, 70, 18, .8); }
+.timing-note.past { opacity: .5; }
+.timing-note.off { display: none; }
+.timing.dim .timing-note { opacity: .45; }
 
 .cue-line {
   flex: 0 0 auto;
