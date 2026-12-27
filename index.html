@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#e5e2d5">
+<title>三人目が来る餅つき</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ===== 表紙 ===== -->
+  <section id="screen-title" class="screen active" aria-label="表紙">
+    <div class="title-inner">
+      <h1 class="game-title">三人目が来る餅つき</h1>
+      <p class="lead">
+        二人でついている。<br>
+        ぺた、はい、ぺた、はい。<br>
+        八回をこえると、三人目が来る。
+      </p>
+
+      <nav class="menu" aria-label="メニュー">
+        <button type="button" class="btn btn-primary" id="btnStart" disabled>庭先へ</button>
+        <button type="button" class="btn" id="btnZukan">図鑑</button>
+        <button type="button" class="btn" id="btnHow">つきかた</button>
+      </nav>
+
+      <p class="record-line" id="titleRecord">最高記録　—　回</p>
+
+      <figure class="circle-portrait">
+        <img src="assets/portrait_tsukite.jpg" alt="つき手の顔">
+      </figure>
+      <p class="circle-caption" id="titleCaption">つき手。ずっとこっちを見ている。</p>
+
+      <button type="button" class="series-card" id="btnSeries" aria-label="図鑑をひらく">
+        <span class="series-thumbs">
+          <img src="assets/thumb_tsukite.jpg" alt="">
+          <img src="assets/thumb_kaeshite.jpg" alt="">
+          <img src="assets/thumb_intruder_a.jpg" alt="">
+          <img src="assets/thumb_intruder_b.jpg" alt="">
+          <img src="assets/thumb_intruder_c.jpg" alt="">
+        </span>
+        <span class="series-title">餅つきシリーズ</span>
+        <span class="series-sub" id="seriesSub">三人目が来るまで ›</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- ===== プレイ ===== -->
+  <section id="screen-play" class="screen" aria-label="餅つき">
+    <header class="hud">
+      <div class="hud-item"><span class="hud-label">回数</span><span class="hud-val" id="hudCount">0</span></div>
+      <div class="hud-item"><span class="hud-label">連続</span><span class="hud-val" id="hudCombo">0</span></div>
+      <div class="hud-item"><span class="hud-label">手</span><span class="hud-val hud-lives" id="hudLives">● ● ●</span></div>
+      <button type="button" class="hud-btn" id="btnMute">音</button>
+    </header>
+
+    <div class="stage-frame" id="stageFrame">
+      <canvas id="stage"></canvas>
+
+      <div class="stage-tag" id="stageTag" hidden></div>
+      <div class="countdown" id="countdown" hidden>
+        <span class="countdown-main" id="countdownMain">三</span>
+        <span class="countdown-sub" id="countdownSub">構えて</span>
+      </div>
+      <div class="stage-caption" id="stageCaption" hidden>
+        <span class="caption-main" id="captionMain"></span>
+        <span class="caption-sub" id="captionSub"></span>
+      </div>
+      <div class="cue" id="cueChip" hidden></div>
+      <div class="judge" id="judge" hidden></div>
+
+      <div class="timing" id="timing" aria-hidden="true">
+        <span class="timing-zone"></span>
+        <span class="timing-marker" id="timingMarker"></span>
+      </div>
+    </div>
+
+    <p class="cue-line" id="cueLine">ぺた、に合わせて餅を返す</p>
+
+    <button type="button" class="tap-zone" id="tapZone">
+      <span class="tap-main">餅を返す</span>
+      <span class="tap-sub">画面のどこでもタップ ／ スペース</span>
+    </button>
+  </section>
+
+  <!-- ===== 結果 ===== -->
+  <section id="screen-result" class="screen" aria-label="結果">
+    <div class="result-inner">
+      <p class="kicker">けっか</p>
+      <h2 class="res-title" id="resTitle">三人目が来た</h2>
+      <p class="res-line" id="resLine"></p>
+
+      <div class="stats">
+        <div class="stat"><span class="stat-label">回数</span><span class="stat-val" id="resCount">0</span></div>
+        <div class="stat"><span class="stat-label">最大連続</span><span class="stat-val" id="resCombo">0</span></div>
+        <div class="stat"><span class="stat-label">最高記録</span><span class="stat-val" id="resBest">0</span></div>
+      </div>
+
+      <figure class="face-frame">
+        <div class="face-frame-img">
+          <img id="resFace" alt="最後のつき手の顔つき">
+        </div>
+        <figcaption class="face-cap" id="resFaceCap">最後のつき手</figcaption>
+      </figure>
+
+      <p class="res-note" id="resNote"></p>
+
+      <nav class="menu" aria-label="結果メニュー">
+        <button type="button" class="btn btn-primary" id="btnRetry">もう一度</button>
+        <button type="button" class="btn" id="btnResZukan">図鑑</button>
+        <button type="button" class="btn" id="btnResTitle">表紙へ</button>
+      </nav>
+    </div>
+  </section>
+
+  <!-- ===== 図鑑 ===== -->
+  <section id="screen-zukan" class="screen" aria-label="図鑑">
+    <div class="sub-inner">
+      <p class="kicker">ずかん</p>
+      <h2 class="sub-title">結末の図鑑</h2>
+      <p class="sub-lead" id="zukanProgress">まだ何も見ていない。</p>
+      <div class="zukan-grid" id="zukanGrid"></div>
+      <nav class="menu">
+        <button type="button" class="btn" id="btnZukanBack">戻る</button>
+      </nav>
+    </div>
+  </section>
+
+  <!-- ===== つきかた ===== -->
+  <section id="screen-howto" class="screen" aria-label="つきかた">
+    <div class="sub-inner">
+      <p class="kicker">つきかた</p>
+      <h2 class="sub-title">餅の返しかた</h2>
+      <ul class="how-list">
+        <li>杵が上がっているあいだに、餅を返す。<br>下の目盛りのまんなかで合えば<b>ちょうどいい</b>。</li>
+        <li>ずれると<b>はやい</b>／<b>おそい</b>。<br>杵が下りているときに手を出すと<b>はさまれた</b>。</li>
+        <li>手は三つ。三回ミスで終わり。</li>
+        <li>八回つくと、<b>三人目</b>が来る。<br>連撃、長い間、フェイント。合図はない。<br>十六回で四人目、二十四回で五人目。</li>
+        <li>画面のどこでもタップ。パソコンはスペース。<br>右上の「音」で無音に切り替え。</li>
+      </ul>
+      <figure class="how-figure">
+        <img src="assets/usu_mochi.jpg" alt="石臼とつきたての餅">
+      </figure>
+      <nav class="menu">
+        <button type="button" class="btn" id="btnHowBack">戻る</button>
+      </nav>
+    </div>
+  </section>
+
+</div>
+
+<script src="game.js"></script>
+</body>
+</html>
