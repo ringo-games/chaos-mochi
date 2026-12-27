@@ -691,7 +691,13 @@ let bgLayer = null;
 let blobShadow = null;
 let stageW = 0, stageH = 0, stageDpr = 1;
 
-const sceneState = { squish: 0, turn: 0, k: {}, beat: {}, entering: null, phases: {} };
+const sceneState = { squish: 0, turn: 0, k: {}, beat: {}, entering: null, phases: {}, armCount: {}, countArms: false };
+
+// 1フレームに描いた腕の本数（キャラ別）。描画中だけ数える（検証用）
+function countArm(id, n = 1) {
+  if (!sceneState.countArms) return;
+  sceneState.armCount[id] = (sceneState.armCount[id] || 0) + n;
+}
 
 /* ---- 打ち手それぞれの時計 ---- */
 function beatOf(id) {
@@ -1051,8 +1057,11 @@ function drawHead(ctx, id, t, ph) {
   ctx.restore();
 }
 
-function drawBody(ctx, id, t, ph) {
+function drawBody(ctx, id, t, ph, hang) {
   const def = PEOPLE[id];
+  // 体の横に下ろす腕の側（'left' | 'right' | 'both' | 'none'）。
+  // 杵を持つ手・臼へ伸ばす手の側には下ろす腕を描かない（腕が3本に見えるのを防ぐ）
+  if (hang === undefined) hang = id === 'kaeshite' ? 'none' : 'both';
   // 脚
   ctx.fillStyle = def.pants;
   rr(ctx, -6.6, -33, 5.9, 33, 2.4); ctx.fill();
@@ -1071,20 +1080,40 @@ function drawBody(ctx, id, t, ph) {
     ctx.fillRect(-5.8, -74, 2.8, 11);
     ctx.fillRect(3.0, -74, 2.8, 11);
   }
-  // 横の腕（返し手は別に描く）
-  if (id !== 'kaeshite') {
+  // 横の腕（返し手は両腕を drawKaeshiteArms で別に描く）
+  if (hang !== 'none') {
+    const drawL = hang === 'left' || hang === 'both';
+    const drawR = hang === 'right' || hang === 'both';
     ctx.fillStyle = def.shirt;
-    rr(ctx, -13.4, -66, 5.2, 29, 2.6); ctx.fill();
-    rr(ctx, 8.2, -66, 5.2, 29, 2.6); ctx.fill();
+    if (drawL) { rr(ctx, -13.4, -66, 5.2, 29, 2.6); ctx.fill(); }
+    if (drawR) { rr(ctx, 8.2, -66, 5.2, 29, 2.6); ctx.fill(); }
     ctx.fillStyle = def.skin;
-    ctx.beginPath(); ctx.arc(-10.8, -37.5, 2.5, 0, 6.2832); ctx.fill();
-    ctx.beginPath(); ctx.arc(10.8, -37.5, 2.5, 0, 6.2832); ctx.fill();
+    if (drawL) { ctx.beginPath(); ctx.arc(-10.8, -37.5, 2.5, 0, 6.2832); ctx.fill(); }
+    if (drawR) { ctx.beginPath(); ctx.arc(10.8, -37.5, 2.5, 0, 6.2832); ctx.fill(); }
+    countArm(id, (drawL ? 1 : 0) + (drawR ? 1 : 0));
   }
   // 首
   ctx.fillStyle = def.skin;
   rr(ctx, -2.9, -79, 5.8, 10, 1.6); ctx.fill();
   // 頭
   drawHead(ctx, id, t, ph);
+}
+
+/* ---- 体の横に下ろす腕はどちら側か ----
+   杵を持つ手・臼へ伸ばす手の肩と「反対側」にだけ下ろした腕を1本描く。
+   杵の腕・伸ばす腕と合わせて必ず2本になる。 */
+function hangSideFor(id, pos, L) {
+  if (id === 'kaeshite') return 'none';
+  const def = PEOPLE[id];
+  if (def.mallet) {
+    const out = pos.x < L.mx ? -1 : 1;   // 杵の腕を出す外側の肩
+    return out < 0 ? 'right' : 'left';   // 杵の腕と反対側に下ろす
+  }
+  if (def.reach || def.lean) {
+    const dir = L.mx >= pos.x ? 1 : -1;  // 臼へ伸ばす肩の向き
+    return dir > 0 ? 'left' : 'right';   // 伸ばす腕と反対側に下ろす
+  }
+  return 'both';
 }
 
 function drawOne(ctx, id, pos, t, L) {
@@ -1103,7 +1132,7 @@ function drawOne(ctx, id, pos, t, L) {
   }
   else if (id === 'kaeshite') ctx.rotate(0.035);
   ctx.scale(unit, unit);
-  drawBody(ctx, id, t, ph);
+  drawBody(ctx, id, t, ph, hangSideFor(id, pos, L));
   ctx.restore();
 }
 
@@ -1184,6 +1213,7 @@ function drawKaeshiteArms(ctx, L, t, mochiY) {
     ctx.beginPath(); ctx.arc(h.x, h.y, 2.7 * unit, 0, 6.2832); ctx.fill();
     ctx.restore();
   }
+  countArm('kaeshite', 2);
 }
 
 /* ---- 杵（つき手・杵を持つ乱入者） ---- */
@@ -1225,14 +1255,18 @@ function drawMallet(ctx, id, pos, L, t, now) {
 
   ctx.save();
   ctx.globalAlpha = pos.alpha;
-  // 肩から手までの腕
+  // 杵を握る腕：外側の肩から握り手まで（もう1本の腕は反対側に下ろしてある）
+  const armX0 = pos.x + out * 10.2 * unit, armY0 = pos.y - 63.5 * unit;
+  const armCx = (armX0 + handX) / 2 + out * 1.6 * unit;
+  const armCy = (armY0 + handY) / 2 + 1.0 * unit;
   ctx.lineCap = 'round';
   ctx.strokeStyle = def.shirt;
   ctx.lineWidth = 4.8 * unit;
   ctx.beginPath();
-  ctx.moveTo(shX - out * 1.5 * unit, shY + 7 * unit);
-  ctx.lineTo(handX, handY);
+  ctx.moveTo(armX0, armY0);
+  ctx.quadraticCurveTo(armCx, armCy, handX, handY);
   ctx.stroke();
+  countArm(id);
   // 柄
   ctx.strokeStyle = '#8f7658';
   ctx.lineWidth = 1.5 * unit;
@@ -1271,7 +1305,7 @@ function drawReachArm(ctx, id, pos, L, t, now, mochiY) {
   const ph = sceneState.phases[id] || 0;
   const k = sceneState.k[id] != null ? sceneState.k[id] : 0.06;
   const dir = L.mx >= pos.x ? 1 : -1;
-  const shX = pos.x + dir * 8.6 * unit, shY = pos.y - 64 * unit;
+  const shX = pos.x + dir * 9.8 * unit, shY = pos.y - 63.5 * unit;
   const tn = sceneState.turn;
   const bob = Math.sin(t * (def.lean ? 1.15 : 0.9) + ph) * (1 - Math.min(1, k * 4));
   // ふだんは餅の上でうろつき、自分の番に k=1 で餅へ落ちる
@@ -1284,6 +1318,7 @@ function drawReachArm(ctx, id, pos, L, t, now, mochiY) {
   ctx.strokeStyle = def.shirt;
   ctx.lineWidth = 5.4 * unit;
   ctx.beginPath(); ctx.moveTo(shX, shY); ctx.lineTo(px - dir * 4 * unit, py); ctx.stroke();
+  countArm(id);
   ctx.translate(px, py);
   ctx.rotate(dir * 0.85);
   ctx.fillStyle = def.skin;
@@ -1313,6 +1348,10 @@ function drawScene(t, now) {
 
   ctx.save();
   ctx.translate(bx, by);
+
+  // このフレームで描く腕の本数を数え直す（検証用）
+  sceneState.armCount = {};
+  sceneState.countArms = true;
 
   // 背景（曇った庭先）
   if (bgLayer) ctx.drawImage(bgLayer, -12, -12, stageW + 24, stageH + 24);
@@ -1344,6 +1383,7 @@ function drawScene(t, now) {
   }
   drawMallet(ctx, 'tsukite', { x: L.W * STAGE.tsukite.x, y: L.H * STAGE.tsukite.g, sc: STAGE.tsukite.sc, alpha: 1 }, L, t, now);
 
+  sceneState.countArms = false;
   ctx.restore();
 }
 
@@ -1579,6 +1619,7 @@ window.__MOCHI__ = {
   setLives(n) { S.lives = n; updateHud(); },
   hits() { return S.hitLog.slice(); },
   k() { const out = {}; for (const id in sceneState.k) out[id] = Math.round(sceneState.k[id] * 1000) / 1000; return out; },
+  arms() { return Object.assign({}, sceneState.armCount); },
   beat() {
     const out = {};
     for (const id in sceneState.beat) {
