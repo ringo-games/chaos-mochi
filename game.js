@@ -67,15 +67,17 @@ const FACE_FILES = {
 };
 
 /* ---------------- 結末（図鑑） ---------------- */
+/* mochi: 結果画面・図鑑に出す「臼の中身」の写真（8段階。回数が増えるほど、餅から餅ではない何かへ）
+   cap:   結果画面の写真の下に添える短い一言 */
 const ENDINGS = [
-  { id: 'zero',   max: 0,        range: '0回',      title: '見学',              line: '臼のまえで、一度も餅を返せなかった。', img: 'tsukite' },
-  { id: 'two',    max: 7,        range: '1〜7回',   title: 'まだ二人だった',    line: '三人目は、まだ来なかった。',           img: 'tsukite' },
-  { id: 'three',  max: 15,       range: '8〜15回',  title: '三人目が来た',      line: '知らない人が、当たり前の顔で杵を持っている。', img: 'intruder_a' },
-  { id: 'five',   max: 23,       range: '16〜23回', title: '五人でついている',  line: 'いつのまにか、臼のまわりが人でいっぱいだ。', img: 'intruder_b' },
-  { id: 'six',    max: 31,       range: '24〜31回', title: '誰も喋らない',      line: 'つき手が誰なのか、もう分からない。',   img: 'intruder_c' },
-  { id: 'thirty', max: 39,       range: '32〜39回', title: '暮れていく庭',      line: '空はますます暗い。',                   img: 'intruder_b' },
-  { id: 'forty',  max: 49,       range: '40〜49回', title: '餅がへらない',      line: 'ついても、ついても。',                 img: 'intruder_a' },
-  { id: 'fifty',  max: Infinity, range: '50回〜',   title: '臼のまわりに、全員が集まった', line: 'それでも、餅はうまそうだ。', img: 'intruder_c' },
+  { id: 'zero',   max: 0,        range: '0回',      title: '見学',              line: '臼のまえで、一度も餅を返せなかった。', mochi: 'mochi_0.jpg', cap: 'まだ、米のまま' },
+  { id: 'two',    max: 7,        range: '1〜7回',   title: 'まだ二人だった',    line: '三人目は、まだ来なかった。',           mochi: 'mochi_1.jpg', cap: '少しつぶが残っている' },
+  { id: 'three',  max: 15,       range: '8〜15回',  title: '三人目が来た',      line: '知らない人が、当たり前の顔で杵を持っている。', mochi: 'mochi_2.jpg', cap: 'つきたての餅' },
+  { id: 'five',   max: 23,       range: '16〜23回', title: '五人でついている',  line: 'いつのまにか、臼のまわりが人でいっぱいだ。', mochi: 'mochi_3.jpg', cap: 'よく伸びる、いい餅だ' },
+  { id: 'six',    max: 31,       range: '24〜31回', title: '誰も喋らない',      line: 'つき手が誰なのか、もう分からない。',   mochi: 'mochi_4.jpg', cap: '妙に、きれいに丸まった' },
+  { id: 'thirty', max: 39,       range: '32〜39回', title: '暮れていく庭',      line: '空はますます暗い。',                   mochi: 'mochi_5.jpg', cap: 'もう、鏡餅になった' },
+  { id: 'forty',  max: 49,       range: '40〜49回', title: '餅がへらない',      line: 'ついても、ついても。',                 mochi: 'mochi_6.jpg', cap: 'もう、餅ではない気がする' },
+  { id: 'fifty',  max: Infinity, range: '50回〜',   title: '臼のまわりに、全員が集まった', line: 'それでも、餅はうまそうだ。', mochi: 'mochi_7.jpg', cap: '餅ではなかった' },
 ];
 function pickEnding(count) {
   for (const e of ENDINGS) if (count <= e.max) return e;
@@ -457,8 +459,8 @@ function renderZukan() {
     const card = document.createElement('div');
     card.className = 'zukan-card' + (has ? '' : ' locked');
     const thumb = has
-      ? `<img src="assets/portrait_${e.img}.jpg" alt="">`
-      : `<span class="q">？</span>`;
+      ? `<img src="assets/${e.mochi}" alt="">`
+      : `<span class="zukan-sil" aria-hidden="true"></span><span class="q">？</span>`;
     card.innerHTML =
       `<div class="zukan-thumb">${thumb}</div>` +
       `<div class="zukan-name">${has ? e.title : '？？？'}</div>` +
@@ -994,7 +996,7 @@ function makeCrowdMember(now) {
   const def = {
     id: key, key: key, crowd: true,
     face: faceId,
-    // 結果画面の「最後のつき手」で「返し手」と紛れないよう、似ている人として呼ぶ
+    // 「返し手」と紛れないよう、似ている人として呼ぶ
     name: (base.id === 'tsukite' || base.id === 'kaeshite') ? base.name + 'に似た人' : base.name,
     tag: base.tag,
     skin: base.skin, hair: base.hair, style: base.style,
@@ -1125,10 +1127,10 @@ function gameOver() {
   S.result = { count: S.count, people: totalPeople(), title: ending.title, endingId: ending.id, combo: S.maxCombo };
   updateShareLink();
 
-  const finalActor = S.endActor || S.lastActor || 'tsukite';
-  const actor = defOf(finalActor);
-  el.resFaceCap.textContent = `最後のつき手　／　${actor.name}`;
-  el.resFace.src = captureFace(finalActor);
+  // 結果画面の写真は「その回の臼の中身」（8段階）。最後のつき手の顔は出さない。
+  el.resFaceCap.textContent = ending.cap;
+  el.resFace.src = `assets/${ending.mochi}`;
+  el.resFace.alt = ending.cap;
 
   const notes = [];
   if (isNewEnd) notes.push('図鑑に記録した');
@@ -1628,7 +1630,7 @@ function drawHead(ctx, def, t, ph) {
 function drawBody(ctx, def, t, ph, hang) {
   // 体の横に下ろす腕の側（'left' | 'right' | 'both' | 'none'）。
   // 杵を持つ肩の側には下ろす腕を描かない（腕が3本に見えるのを防ぐ）
-  // （hang 省略時は結果画面の顔つき用：杵を描かないので両腕を下ろしたまま）
+  // （hang 省略時は杵を描かない前提：両腕を下ろしたまま）
   if (hang === undefined) hang = def.id === 'kaeshite' ? 'none' : 'both';
   // 脚
   ctx.fillStyle = def.pants;
@@ -1989,38 +1991,6 @@ function drawScene(t, now) {
 
   sceneState.countArms = false;
   ctx.restore();
-}
-
-/* ---- 顔つきの仕上がりを撮る（最後のつき手のアップ） ---- */
-function captureFace(id) {
-  const def = defOf(id);
-  const fallback = 'assets/' + def.portrait;
-  try {
-    const c = document.createElement('canvas');
-    c.width = 512; c.height = 512;
-    const g = c.getContext('2d');
-    const bg = IMG.bg;
-    if (bg) {
-      const iw = bg.naturalWidth || 720, ih = bg.naturalHeight || 960;
-      const s = Math.max(512 / iw, 512 / ih) * 1.9;
-      const sw = iw * s, sh = ih * s;
-      g.drawImage(bg, (512 - sw) * 0.5, (512 - sh) * 0.30, sw, sh);
-    } else {
-      g.fillStyle = '#c9c5b7'; g.fillRect(0, 0, 512, 512);
-    }
-    g.fillStyle = 'rgba(34,30,25,0.10)'; g.fillRect(0, 0, 512, 512);
-    const scale = 12.3; // 身長100単位 → 1230px。顔まわりを大きく入れる
-    g.save();
-    g.translate(256, 238 + 86.5 * scale);
-    g.scale(scale, scale);
-    drawBody(g, def, 0, 0.4);
-    g.restore();
-    const url = c.toDataURL('image/jpeg', 0.88);
-    return (url && url.length > 2000) ? url : fallback;
-  } catch (e) {
-    console.warn('captureFace failed', e);
-    return fallback;
-  }
 }
 
 /* ============================================================
