@@ -232,6 +232,27 @@ button { font-family: inherit; color: inherit; }
   letter-spacing: .18em;
   color: var(--ink);
 }
+/* いま庭先にいる人数（控えめに・増えた瞬間だけごく小さく跳ねる） */
+.crowd-count {
+  position: absolute; right: 9px; top: 8px;
+  padding: 0 7px 2px;
+  background: rgba(239, 236, 224, .58);
+  border: 1px solid rgba(44, 42, 38, .20);
+  border-radius: 2px;
+  font-size: 12px;
+  letter-spacing: .10em;
+  color: rgba(44, 42, 38, .64);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  transform-origin: 100% 50%;
+}
+.crowd-count.bump { animation: crowdBump 460ms ease-out; }
+@keyframes crowdBump {
+  0% { transform: scale(1); color: rgba(44, 42, 38, .64); }
+  35% { transform: scale(1.20); color: rgba(44, 42, 38, .96); }
+  100% { transform: scale(1); color: rgba(44, 42, 38, .64); }
+}
+
 .countdown {
   position: absolute; left: 50%; top: 43%;
   transform: translate(-50%, -50%);

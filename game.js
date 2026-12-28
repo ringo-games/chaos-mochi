@@ -56,6 +56,8 @@ const PEOPLE = {
   },
 };
 const INTRUDER_IDS = ['intruder_a', 'intruder_b', 'intruder_c'];
+// 全員が PEOPLE の id と顔写真のキーを持つ（群衆はあとで同じ形で足される）
+for (const k in PEOPLE) { PEOPLE[k].id = k; PEOPLE[k].face = k; }
 const FACE_FILES = {
   tsukite: 'assets/face_tsukite.png',
   kaeshite: 'assets/face_kaeshite.png',
@@ -92,6 +94,84 @@ const SLOTS = [
 ];
 const INTRUSION_AT = [8, 16, 24];
 
+/* ---------------- 群衆（五人目までで終わらない） ----------------
+   五人目（24回）からは一定回数ごとに誰かが庭先に加わり、上限なく増え続ける。
+   顔写真は既存の5種を回し、服の色・身長差・横幅差・顔の左右反転・顔の拡大率を
+   組み合わせて、同じ写真でも別人に見えるようにする。 */
+const CROWD_FACES = ['tsukite', 'kaeshite', 'intruder_a', 'intruder_b', 'intruder_c'];
+// くすんだ色だけ（世界観を壊さないベージュ・灰青・灰茶・灰緑）
+const CROWD_PALETTES = [
+  { shirt: '#6c6a62', pants: '#3f3d39' },              // 灰
+  { shirt: '#4f5872', pants: '#2f3442' },              // くすんだ藍
+  { shirt: '#7a6d5f', pants: '#443b32' },              // 灰茶
+  { shirt: '#6f6259', pants: '#3d3632' },
+  { shirt: '#5c6148', pants: '#34382c' },              // くすんだオリーブ
+  { shirt: '#736a63', pants: '#433d39' },
+  { shirt: '#5a5560', pants: '#37333c' },              // 灰紫
+  { shirt: '#837a6a', pants: '#464136' },              // 薄いベージュ
+  { shirt: '#4c5654', pants: '#2d3331' },              // 灰緑
+  { shirt: '#6b5f58', pants: '#3c332f' },
+  { shirt: '#8a7f74', apron: '#6a6055', pants: '#403a33' },  // エプロン付き
+  { shirt: '#5b6470', apron: '#4b5259', pants: '#33363c' },
+];
+// 増える間隔（6〜8回ごと・少し不揃い）。五人目（24回）のあとから使う。
+const CROWD_GAPS = [7, 6, 8, 7, 8, 6, 7, 8, 6, 8];
+// 奥の列ほど小さく、地平線側（上）へ寄せる。横は列ごとに少しずらして格子に見せない。
+const CROWD_ROWS = [
+  { g: 0.744, sc: 0.700, n: 4, off: 0.08, detail: true },
+  { g: 0.706, sc: 0.672, n: 5, off: 0.44, detail: true },
+  { g: 0.669, sc: 0.645, n: 6, off: 0.12, detail: true },
+  { g: 0.633, sc: 0.619, n: 7, off: 0.48, detail: true },
+  { g: 0.598, sc: 0.594, n: 8, off: 0.16, detail: true },
+  { g: 0.564, sc: 0.570, n: 9, off: 0.52, detail: false },
+  { g: 0.531, sc: 0.547, n: 10, off: 0.20, detail: false },
+  { g: 0.499, sc: 0.525, n: 11, off: 0.56, detail: false },
+  { g: 0.468, sc: 0.504, n: 11, off: 0.24, detail: false },
+  { g: 0.438, sc: 0.484, n: 12, off: 0.60, detail: false },
+  { g: 0.409, sc: 0.464, n: 12, off: 0.28, detail: false },
+  { g: 0.381, sc: 0.445, n: 13, off: 0.62, detail: false },
+];
+// 遠い列ほど服を背景の灰色へ寄せる量（0〜0.3）
+function rowIdxHaze(row) { return Math.min(0.20, row * 0.015); }
+const CROWD_SPOTS = (() => {
+  const out = [];
+  for (let r = 0; r < CROWD_ROWS.length; r++) {
+    const row = CROWD_ROWS[r];
+    const margin = 0.030 + r * 0.003;
+    const span = 1 - margin * 2;
+    for (let i = 0; i < row.n; i++) {
+      const t = (i + 0.5 + row.off) / row.n;
+      let x = margin + span * t;
+      x = Math.max(0.018, Math.min(0.982, x));
+      // 決まった揺らぎ（毎フレーム変わらない）
+      const j = Math.sin((r * 12.9898 + i * 78.233) * 0.7) * 0.5;
+      out.push({ x: x + j * 0.024, g: row.g + j * 0.010, sc: row.sc * (0.97 + j * 0.05), row: r });
+    }
+  }
+  return out;
+})();
+const CROWD_LINES = [
+  'さっきの人と、同じ顔に見える',
+  '誰も、こちらを見ない',
+  '杵を持つ手が、増えていく',
+  '少しずつ、背が違う',
+  '知らない服の、知らない人',
+  'もう、数えるのをやめた',
+  '足音もしないのに、いる',
+];
+// 顔の割り当て：巡回させて同じ人が並ばないようにする
+function crowdFace(id) {
+  return CROWD_FACES[((id * 2) + 3) % CROWD_FACES.length];
+}
+function numKanji(n) {
+  const d = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+  if (n <= 0) return '零';
+  if (n < 10) return d[n];
+  if (n < 20) return '十' + d[n % 10];
+  if (n < 100) return d[Math.floor(n / 10)] + '十' + d[n % 10];
+  return String(n);
+}
+
 /* ---------------- DOM ---------------- */
 const $ = (id) => document.getElementById(id);
 const el = {
@@ -104,6 +184,7 @@ const el = {
   hudCount: $('hudCount'), hudCombo: $('hudCombo'), hudLives: $('hudLives'), btnMute: $('btnMute'),
   stageFrame: $('stageFrame'), canvas: $('stage'),
   stageTag: $('stageTag'), stageCaption: $('stageCaption'), captionMain: $('captionMain'), captionSub: $('captionSub'),
+  crowdCount: $('crowdCount'), crowdCountNum: $('crowdCountNum'),
   countdown: $('countdown'), countdownMain: $('countdownMain'), countdownSub: $('countdownSub'),
   cueChip: $('cueChip'), judge: $('judge'), timing: $('timing'),
   timingZone: document.querySelector('#timing .timing-zone'),
@@ -177,6 +258,8 @@ const Sound = {
     this.noise(0.11, 820, 0.9, 0.22, 'bandpass'); this.tone(185, 120, 0.09, 0.14, 'sine');
   },
   bon()  { this.tone(72, 36, 0.95, 0.46, 'sine'); this.noise(0.85, 150, 0.6, 0.28, 'lowpass'); },
+  // 群衆が一人増える音：静かな足音ひとつ
+  arrive() { this.tone(96, 58, 0.30, 0.20, 'sine'); this.noise(0.22, 240, 0.7, 0.16, 'lowpass'); this.noise(0.05, 1200, 1.2, 0.04, 'bandpass'); },
   miss() { this.noise(0.2, 190, 0.6, 0.36, 'lowpass'); this.tone(84, 48, 0.2, 0.26, 'triangle'); },
   click(){ this.noise(0.03, 1700, 1.4, 0.06, 'bandpass'); },
   tok(final) { this.tone(final ? 300 : 208, final ? 240 : 168, 0.15, 0.10, 'sine'); },
@@ -200,6 +283,13 @@ const S = {
   entered: [false, false, false],
   order: INTRUDER_IDS.slice(),
   intruders: INTRUDER_IDS.slice(),
+  extras: [],             // 五人目以降の群衆 { key, def, x, g, sc, z, enterAt }
+  crowdDefs: {},          // 群衆の def（PEOPLE と同じ形）
+  crowdSeq: 0,
+  crowdSeed: 0,
+  nextCrowdAt: 24,        // 次に誰かが増える回数
+  crowdGapIdx: 0,
+  pendingCrowd: false,
   lastActor: 'tsukite',
   nextHitActor: 'tsukite',
   endActor: null,
@@ -323,6 +413,10 @@ function startGame() {
   S.count = 0; S.combo = 0; S.maxCombo = 0; S.lives = 3;
   S.ended = false; S.endAt = 0; S.chaos = false;
   S.entered = [false, false, false];
+  S.extras = []; S.crowdDefs = {}; S.crowdSeq = 0;
+  S.crowdSeed = Math.floor(Math.random() * 5);
+  S.crowdGapIdx = 0; S.pendingCrowd = false;
+  S.nextCrowdAt = 24 + nextCrowdGap();
   S.pendingIntrusion = -1; S.pendingDouble = false; S.lastKind = '';
   S.nextHitActor = 'tsukite'; S.endActor = null; S.rhythm = null; S.hitLog = [];
   S.lastActor = 'tsukite';
@@ -398,9 +492,28 @@ const MAX_GAP = 2050;       // 長すぎる間も切る
 const DRIFT_STEP = 0.058;   // 1ペアごとに位相がずれる量（周期に対する割合）
 const PHI_START = 0.5;      // 3人目が来た直後は均等（元 → 3人目）
 
+function defOf(id) { return PEOPLE[id] || S.crowdDefs[id] || PEOPLE.tsukite; }
+
 function enteredIntruderIds() {
   const out = [];
   for (let i = 0; i < S.entered.length; i++) if (S.entered[i]) out.push(S.intruders[i]);
+  return out;
+}
+
+// 打音を交代で担当する人たち（つき手を除く・上限なし）
+function rotationIds() {
+  const out = enteredIntruderIds();
+  for (const m of S.extras) out.push(m.key);
+  return out;
+}
+
+// 庭先にいる全員（つき手・返し手を入れて数える）
+function totalPeople() { return 2 + S.entered.filter(Boolean).length + S.extras.length; }
+
+// 杵を動かす全員（つき手＋乱入者＋群衆）
+function personLineIds() {
+  const out = ['tsukite'].concat(enteredIntruderIds());
+  for (const m of S.extras) out.push(m.key);
   return out;
 }
 
@@ -431,7 +544,8 @@ function planCycleFromState(hitActor) {
     return { dur: CALM_T, kind: 'calm', actor: 'tsukite', feint: false, rhythm: null };
   }
   const R = S.planState;
-  const list = enteredIntruderIds();
+  const list = rotationIds();
+  if (!list.length) return { dur: base, kind: 'normal', actor: 'tsukite', feint: false, rhythm: null };
   const P = base * 2;                 // 一人の打ち手が一周する時間（ペア周期）
   let phi = R.phi, dir = R.dir, cursor = R.cursor, pairs = R.pairs;
 
@@ -624,6 +738,11 @@ function resolveTurn(kind, now) {
     for (let i = 0; i < INTRUSION_AT.length; i++) {
       if (S.count === INTRUSION_AT[i] && !S.entered[i]) S.pendingIntrusion = i;
     }
+    // 五人目からさきも、一定回数ごとに誰かが増える（上限なし）
+    if (S.count >= S.nextCrowdAt) {
+      S.pendingCrowd = true;
+      S.nextCrowdAt += nextCrowdGap();
+    }
   } else {
     S.combo = 0; S.lives--;
     if (kind === 'early') showJudge('はやい', 'bad', now);
@@ -646,6 +765,8 @@ function onCycleEnd(now) {
   if (S.ended) return;
   if (S.pendingIntrusion >= 0) {
     beginIntrusion(S.pendingIntrusion, now);
+  } else if (S.pendingCrowd) {
+    beginCrowdArrival(now);
   } else {
     startCycle(now);
   }
@@ -676,6 +797,81 @@ function beginIntrusion(slotIdx, now) {
   S.captionUntil = now + 2200;
   if (slotIdx === 0) el.cueLine.textContent = '合図はない。代わる代わる、目盛りと間で返す';
   updateHud();
+}
+
+/* ---------------- 五人目以降の群衆 ---------------- */
+function nextCrowdGap() {
+  const g = CROWD_GAPS[S.crowdGapIdx % CROWD_GAPS.length];
+  S.crowdGapIdx++;
+  return g;
+}
+
+function makeCrowdMember(now) {
+  const idx = S.extras.length;
+  const spot = CROWD_SPOTS[idx % CROWD_SPOTS.length];
+  const lap = Math.floor(idx / CROWD_SPOTS.length);
+  const faceId = crowdFace(idx + S.crowdSeed);
+  const base = PEOPLE[faceId];
+  const pal = CROWD_PALETTES[(idx * 3 + S.crowdSeed) % CROWD_PALETTES.length];
+  const row = CROWD_ROWS[spot.row];
+  const haze = rowIdxHaze(spot.row);
+  const apron = pal.apron || (base.apron && Math.random() < 0.4 ? base.apron : null);
+  const key = 'crowd_' + (++S.crowdSeq);
+  const def = {
+    id: key, key: key, crowd: true,
+    face: faceId,
+    // 結果画面の「最後のつき手」で「返し手」と紛れないよう、似ている人として呼ぶ
+    name: (base.id === 'tsukite' || base.id === 'kaeshite') ? base.name + 'に似た人' : base.name,
+    tag: base.tag,
+    skin: base.skin, hair: base.hair, style: base.style,
+    shirt: mix(pal.shirt, '#b7b4a8', haze),
+    pants: mix(pal.pants, '#a9a69c', haze * 0.85),
+    apron: apron ? mix(apron, '#b3b0a4', haze) : null,
+    portrait: base.portrait,
+    mallet: true,
+    sway: 1.15 + Math.random() * 0.95,
+    flip: Math.random() < 0.5,
+    bw: 0.95 + Math.random() * 0.14,          // 横幅差
+    bh: 0.93 + Math.random() * 0.13,          // 身長差
+    faceZoom: 1.0 + Math.random() * 0.10,     // 微妙な表情差（顔の拡大率）
+    ph: Math.random() * 6.2832,
+    rage: 1.1 + Math.random() * 1.3,
+    detail: row.detail,
+  };
+  S.crowdDefs[key] = def;
+  const m = {
+    key: key, def: def,
+    x: Math.max(0.02, Math.min(0.98, spot.x + (lap ? (Math.random() - 0.5) * 0.05 : (Math.random() - 0.5) * 0.016))),
+    g: spot.g + (lap ? (Math.random() - 0.5) * 0.02 : (Math.random() - 0.5) * 0.008),
+    sc: spot.sc * (0.96 + Math.random() * 0.08),
+    z: 2 + spot.row + Math.random() * 0.9,   // 群衆は常に手前の5人より奥
+    enterAt: now,
+  };
+  S.extras.push(m);
+  return m;
+}
+
+function beginCrowdArrival(now) {
+  S.pendingCrowd = false;
+  const m = makeCrowdMember(now);
+  S.chaos = true;
+  S.pauseUntil = now + 1000;
+  S.cycle = null;
+  S.nextHitActor = 'tsukite';
+  resetPlanQueue();
+  // 群衆も自分の時計を持つ
+  const b = beatOf(m.key);
+  b.ownPeriod = 2 * chaosBase(S.count) * (0.9 + Math.random() * 0.3);
+  b.lastHit = now; b.real = false;
+  Sound.arrive();
+  const n = totalPeople();
+  el.captionMain.textContent = `${numKanji(n)}人目が来た`;
+  el.captionSub.textContent = CROWD_LINES[(S.extras.length - 1) % CROWD_LINES.length];
+  el.stageCaption.hidden = false;
+  S.captionUntil = now + 1700;
+  if (n === 10) el.cueLine.textContent = 'もう、数えるのをやめた';
+  else if (n === 20) el.cueLine.textContent = '合図は、誰も出さない';
+  updateHud(true);
 }
 
 function updateGame(now) {
@@ -736,7 +932,7 @@ function gameOver() {
   el.resBest.textContent = bestNow;
 
   const finalActor = S.endActor || S.lastActor || 'tsukite';
-  const actor = PEOPLE[finalActor] || PEOPLE.tsukite;
+  const actor = defOf(finalActor);
   el.resFaceCap.textContent = `最後のつき手　／　${actor.name}`;
   el.resFace.src = captureFace(finalActor);
 
@@ -750,12 +946,25 @@ function gameOver() {
   showScreen('result');
 }
 
-function updateHud() {
+function updateHud(bump) {
   el.hudCount.textContent = S.count;
   el.hudCombo.textContent = S.combo;
   const dots = [];
   for (let i = 0; i < 3; i++) dots.push(i < S.lives ? '●' : '○');
   el.hudLives.textContent = dots.join(' ');
+  // いま庭先にいる人数（増えたときだけ、ごく小さく跳ねる）
+  if (el.crowdCount) {
+    const n = totalPeople();
+    const prev = Number(el.crowdCount.getAttribute('data-n') || 0);
+    el.crowdCountNum.textContent = n;
+    el.crowdCount.hidden = false;
+    el.crowdCount.setAttribute('data-n', String(n));
+    if (bump && n > prev) {
+      el.crowdCount.classList.remove('bump');
+      void el.crowdCount.offsetWidth;
+      el.crowdCount.classList.add('bump');
+    }
+  }
 }
 
 function showJudge(text, kind, now) {
@@ -780,12 +989,17 @@ let bgLayer = null;
 let blobShadow = null;
 let stageW = 0, stageH = 0, stageDpr = 1;
 
-const sceneState = { squish: 0, turn: 0, k: {}, beat: {}, entering: null, phases: {}, armCount: {}, countArms: false };
+const sceneState = { squish: 0, turn: 0, k: {}, beat: {}, entering: null, phases: {}, armCount: {}, malletCount: {}, countArms: false };
 
 // 1フレームに描いた腕の本数（キャラ別）。描画中だけ数える（検証用）
 function countArm(id, n = 1) {
   if (!sceneState.countArms) return;
   sceneState.armCount[id] = (sceneState.armCount[id] || 0) + n;
+}
+// 1フレームに描いた杵の本数（全員が杵を持つことの検証用）
+function countMallet(id) {
+  if (!sceneState.countArms) return;
+  sceneState.malletCount[id] = (sceneState.malletCount[id] || 0) + 1;
 }
 
 /* ---- 打ち手それぞれの時計 ---- */
@@ -825,12 +1039,38 @@ function beatTargetK(id, now) {
   return swingK(Math.min(p, 0.42), false);
 }
 
+// 群衆の杵：自分のタイミングでゆっくり上げ下げする（不気味な連動）
+function chorusK(def, t, active) {
+  if (!active) return 0.06;
+  const w = def.rage || 1.6;
+  const ph = def.ph || 0;
+  return 0.16 + 0.46 * (0.5 + 0.5 * Math.sin(t * w + ph));
+}
+
 /* ---- 小さなユーティリティ ---- */
+// 2色を混ぜる（遠い列の服を背景の灰色へ寄せて奥行きを出す）
+function mix(hexA, hexB, t) {
+  const a = parseInt(hexA.slice(1), 16), b = parseInt(hexB.slice(1), 16);
+  const ch = (s) => {
+    const va = (a >> s) & 255, vb = (b >> s) & 255;
+    return Math.round(va + (vb - va) * t);
+  };
+  return 'rgb(' + ch(16) + ',' + ch(8) + ',' + ch(0) + ')';
+}
+
+function rgbOf(col) {
+  if (col && col.charAt(0) === '#') {
+    const n = parseInt(col.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  const m = String(col || '').match(/\d+/g);
+  return m && m.length >= 3 ? [+m[0], +m[1], +m[2]] : [128, 128, 128];
+}
 function shade(hex, f) {
-  const n = parseInt(hex.slice(1), 16);
-  const r = Math.max(0, Math.min(255, Math.round(((n >> 16) & 255) * f)));
-  const g = Math.max(0, Math.min(255, Math.round(((n >> 8) & 255) * f)));
-  const b = Math.max(0, Math.min(255, Math.round((n & 255) * f)));
+  const c = rgbOf(hex);
+  const r = Math.max(0, Math.min(255, Math.round(c[0] * f)));
+  const g = Math.max(0, Math.min(255, Math.round(c[1] * f)));
+  const b = Math.max(0, Math.min(255, Math.round(c[2] * f)));
   return 'rgb(' + r + ',' + g + ',' + b + ')';
 }
 function rr(ctx, x, y, w, h, r) {
@@ -1058,11 +1298,16 @@ function updateScene(now, t, dt) {
 
   // 打ち手ごとに、それぞれの時計で杵を動かす
   const active = !!(S.playing && S.cycle && !S.countdown && !(S.pauseUntil > now));
-  const rate = active ? 42 : 6;
-  const ids = ['tsukite'].concat(enteredIntruderIds());
+  const ids = personLineIds();
   for (const id of ids) {
+    const def = defOf(id);
     const cur = sceneState.k[id] != null ? sceneState.k[id] : 0.06;
-    const target = active ? beatTargetK(id, now) : 0.06;
+    // 群衆は自分の時計で勝手に杵を上下させる（打音の番のときだけ合わせる）
+    const isActor = active && S.cycle && S.cycle.actor === id;
+    let target;
+    if (def.crowd && !isActor) target = chorusK(def, t, active);
+    else target = active ? beatTargetK(id, now) : 0.06;
+    const rate = def.crowd && !isActor ? 12 : (active ? 42 : 6);
     sceneState.k[id] = cur + (target - cur) * (1 - Math.exp(-dt * rate));
   }
 
@@ -1071,14 +1316,8 @@ function updateScene(now, t, dt) {
 }
 
 /* ---- キャラクターの描画（単位：身長=100） ---- */
-function drawHead(ctx, id, t, ph) {
-  const def = PEOPLE[id];
-  const swayY = Math.sin(t * (def.sway || 1.6) + ph) * 0.55;
-  const tilt = (def.lean ? 0.06 : 0) + Math.sin(t * 0.85 + ph) * 0.04;
-  ctx.save();
-  ctx.translate(0, -86.5 + swayY);
-  ctx.rotate(tilt);
-
+// 頭の中身（顔の中心が原点。呼び出し側で平行移動・回転・反転を済ませておく）
+function drawHeadShape(ctx, def) {
   // 後ろ髪
   ctx.fillStyle = def.hair;
   if (def.style === 'long') {
@@ -1098,11 +1337,15 @@ function drawHead(ctx, id, t, ph) {
   }
 
   // 顔の土台（肌）
-  const g = ctx.createLinearGradient(-11, 0, 11, 0);
-  g.addColorStop(0, shade(def.skin, 1.12));
-  g.addColorStop(0.6, def.skin);
-  g.addColorStop(1, shade(def.skin, 0.80));
-  ctx.fillStyle = g;
+  if (def.crowd) {
+    ctx.fillStyle = def.skin;          // 群衆はベタ塗りで軽く
+  } else {
+    const g = ctx.createLinearGradient(-11, 0, 11, 0);
+    g.addColorStop(0, shade(def.skin, 1.12));
+    g.addColorStop(0.6, def.skin);
+    g.addColorStop(1, shade(def.skin, 0.80));
+    ctx.fillStyle = g;
+  }
   ctx.beginPath(); ctx.ellipse(0, 0, 10.6, 13.6, 0, 0, 6.2832); ctx.fill();
 
   // 耳
@@ -1124,44 +1367,76 @@ function drawHead(ctx, id, t, ph) {
   }
 
   // 実写の顔（楕円に切り抜いて貼る）
-  const fc = IMG.faces[id];
+  const fc = IMG.faces[def.face || def.id];
+  const zf = def.faceZoom || 1;
   ctx.save();
   ctx.beginPath(); ctx.ellipse(0, -0.3, 10.1, 13.0, 0, 0, 6.2832); ctx.clip();
   if (fc) {
-    ctx.drawImage(fc, -10.9, -13.9, 21.8, 27.4);
+    ctx.drawImage(fc, -10.9 * zf, -13.9 * zf, 21.8 * zf, 27.4 * zf);
   } else {
     ctx.fillStyle = shade(def.skin, 1.05);
     ctx.fillRect(-11, -14, 22, 28);
   }
-  // 下からの弱い陰
-  const sg = ctx.createLinearGradient(0, 4, 0, 13);
-  sg.addColorStop(0, 'rgba(40,30,24,0)');
-  sg.addColorStop(1, 'rgba(40,30,24,0.22)');
-  ctx.fillStyle = sg; ctx.fillRect(-11, 4, 22, 10);
+  // 下からの弱い陰（遠い列は省いて軽くする）
+  if (def.detail !== false && !def.crowd) {
+    const sg = ctx.createLinearGradient(0, 4, 0, 13);
+    sg.addColorStop(0, 'rgba(40,30,24,0)');
+    sg.addColorStop(1, 'rgba(40,30,24,0.22)');
+    ctx.fillStyle = sg; ctx.fillRect(-11, 4, 22, 10);
+  }
   ctx.restore();
   ctx.strokeStyle = 'rgba(40,32,27,0.35)';
   ctx.lineWidth = 0.55;
   ctx.beginPath(); ctx.ellipse(0, -0.3, 10.1, 13.0, 0, 0, 6.2832); ctx.stroke();
+}
 
+/* 群衆の頭は一度だけ描いて画像に焼き、毎フレームは貼るだけにする（軽量化） */
+function buildHeadSprite(def) {
+  const PX = 4;   // 1単位 = 4px（32×36単位）
+  const c = document.createElement('canvas');
+  c.width = 32 * PX; c.height = 36 * PX;
+  const g = c.getContext('2d');
+  g.setTransform(PX, 0, 0, PX, 16 * PX, 18 * PX);   // 顔の中心が原点
+  drawHeadShape(g, def);
+  return c;
+}
+
+function drawHead(ctx, def, t, ph) {
+  const swayY = Math.sin(t * (def.sway || 1.6) + ph) * 0.55;
+  const tilt = (def.lean ? 0.06 : 0) + Math.sin(t * 0.85 + ph) * 0.04;
+  ctx.save();
+  ctx.translate(0, -86.5 + swayY);
+  if (def.flip) ctx.scale(-1, 1);   // 左右反転：同じ写真でも別の人に見える
+  ctx.rotate(tilt);
+  if (def.crowd) {
+    if (!def.headSprite) def.headSprite = buildHeadSprite(def);
+    ctx.drawImage(def.headSprite, -16, -18, 32, 36);
+    ctx.restore();
+    return;
+  }
+  drawHeadShape(ctx, def);
   ctx.restore();
 }
 
-function drawBody(ctx, id, t, ph, hang) {
-  const def = PEOPLE[id];
+function drawBody(ctx, def, t, ph, hang) {
   // 体の横に下ろす腕の側（'left' | 'right' | 'both' | 'none'）。
   // 杵を持つ肩の側には下ろす腕を描かない（腕が3本に見えるのを防ぐ）
   // （hang 省略時は結果画面の顔つき用：杵を描かないので両腕を下ろしたまま）
-  if (hang === undefined) hang = id === 'kaeshite' ? 'none' : 'both';
+  if (hang === undefined) hang = def.id === 'kaeshite' ? 'none' : 'both';
   // 脚
   ctx.fillStyle = def.pants;
   rr(ctx, -6.6, -33, 5.9, 33, 2.4); ctx.fill();
   rr(ctx, 0.7, -33, 5.9, 33, 2.4); ctx.fill();
   // 胴
-  const tg = ctx.createLinearGradient(-10.8, 0, 10.8, 0);
-  tg.addColorStop(0, shade(def.shirt, 1.10));
-  tg.addColorStop(0.55, def.shirt);
-  tg.addColorStop(1, shade(def.shirt, 0.84));
-  ctx.fillStyle = tg;
+  if (def.crowd) {
+    ctx.fillStyle = def.shirt;          // 群衆はベタ塗りで軽く
+  } else {
+    const tg = ctx.createLinearGradient(-10.8, 0, 10.8, 0);
+    tg.addColorStop(0, shade(def.shirt, 1.10));
+    tg.addColorStop(0.55, def.shirt);
+    tg.addColorStop(1, shade(def.shirt, 0.84));
+    ctx.fillStyle = tg;
+  }
   rr(ctx, -10.8, -70, 21.6, 43, 10.2); ctx.fill();
   // エプロン
   if (def.apron) {
@@ -1180,41 +1455,46 @@ function drawBody(ctx, id, t, ph, hang) {
     ctx.fillStyle = def.skin;
     if (drawL) { ctx.beginPath(); ctx.arc(-10.8, -37.5, 2.5, 0, 6.2832); ctx.fill(); }
     if (drawR) { ctx.beginPath(); ctx.arc(10.8, -37.5, 2.5, 0, 6.2832); ctx.fill(); }
-    countArm(id, (drawL ? 1 : 0) + (drawR ? 1 : 0));
+    countArm(def.id, (drawL ? 1 : 0) + (drawR ? 1 : 0));
   }
   // 首
   ctx.fillStyle = def.skin;
   rr(ctx, -2.9, -79, 5.8, 10, 1.6); ctx.fill();
   // 頭
-  drawHead(ctx, id, t, ph);
+  drawHead(ctx, def, t, ph);
 }
 
 /* ---- 体の横に下ろす腕はどちら側か ----
    杵を持つ人は全員、杵の腕を出す外側の肩と「反対側」にだけ下ろした腕を1本描く。
    杵の腕と合わせて必ず2本になる。 */
-function hangSideFor(id, pos, L) {
-  if (id === 'kaeshite') return 'none';
+function hangSideFor(def, pos, L) {
+  if (def.id === 'kaeshite') return 'none';
   const out = pos.x < L.mx ? -1 : 1;   // 杵の腕を出す外側の肩
   return out < 0 ? 'right' : 'left';   // 杵の腕と反対側に下ろす
 }
 
-function drawOne(ctx, id, pos, t, L) {
-  const def = PEOPLE[id];
+function phaseOf(def) {
+  if (def.ph != null) return def.ph;
+  return sceneState.phases[def.id] || 0;
+}
+
+function drawOne(ctx, def, pos, t, L) {
+  const bw = def.bw || 1, bh = def.bh || 1;   // 群衆のわずかな横幅差・身長差
   const unit = L.unit * pos.sc;
-  const ph = sceneState.phases[id] || 0;
+  const ph = phaseOf(def);
   ctx.save();
-  ctx.globalAlpha = pos.alpha;
-  if (blobShadow) ctx.drawImage(blobShadow, pos.x - 25 * unit, pos.y - 6.5 * unit, 50 * unit, 13 * unit);
+  ctx.globalAlpha = pos.alpha == null ? 1 : pos.alpha;
+  if (blobShadow && pos.sc > 0.45) ctx.drawImage(blobShadow, pos.x - 25 * unit * bw, pos.y - 6.5 * unit * bh, 50 * unit * bw, 13 * unit * bh);
   ctx.translate(pos.x, pos.y);
   if (def.lean) {
     // 横から入る人：自分の打音に合わせて臼のほうへぐっと傾ぐ
-    const k = sceneState.k[id] != null ? sceneState.k[id] : 0.06;
+    const k = sceneState.k[def.id] != null ? sceneState.k[def.id] : 0.06;
     const toward = L.mx >= pos.x ? 1 : -1;
     ctx.rotate(-0.055 + toward * (0.02 + 0.14 * k) + Math.sin(t * 1.1 + ph) * 0.014 * (1 - Math.min(1, k * 4)));
   }
-  else if (id === 'kaeshite') ctx.rotate(0.035);
-  ctx.scale(unit, unit);
-  drawBody(ctx, id, t, ph, hangSideFor(id, pos, L));
+  else if (def.id === 'kaeshite') ctx.rotate(0.035);
+  ctx.scale(unit * bw, unit * bh);
+  drawBody(ctx, def, t, ph, hangSideFor(def, pos, L));
   ctx.restore();
 }
 
@@ -1299,10 +1579,9 @@ function drawKaeshiteArms(ctx, L, t, mochiY) {
 }
 
 /* ---- 杵（つき手・乱入者全員） ---- */
-function drawMallet(ctx, id, pos, L, t, now) {
-  const def = PEOPLE[id];
+function drawMallet(ctx, def, pos, L, t, now) {
   const unit = L.unit * pos.sc;
-  const ph = sceneState.phases[id] || 0;
+  const ph = phaseOf(def);
   const onLeft = pos.x < L.mx;          // 臼より左に立っている
   const out = onLeft ? -1 : 1;          // 外側の向き
   const shX = pos.x + out * 9.5 * unit; // 外側の肩
@@ -1327,7 +1606,7 @@ function drawMallet(ctx, id, pos, L, t, now) {
     if (hitDeg > upDeg) hitDeg -= 360;
   }
 
-  const k = sceneState.k[id] != null ? sceneState.k[id] : 0.06;
+  const k = sceneState.k[def.id] != null ? sceneState.k[def.id] : 0.06;
   const rest = Math.sin(t * 1.3 + ph) * 1.3 * (1 - Math.min(1, k * 4));
   const deg = upDeg + (hitDeg - upDeg) * k + rest;
   const ang = deg * Math.PI / 180;
@@ -1348,7 +1627,8 @@ function drawMallet(ctx, id, pos, L, t, now) {
   ctx.moveTo(armX0, armY0);
   ctx.quadraticCurveTo(armCx, armCy, handX, handY);
   ctx.stroke();
-  countArm(id);
+  countArm(def.id);
+  countMallet(def.id);
   // 柄
   ctx.strokeStyle = '#8f7658';
   ctx.lineWidth = 1.5 * unit;
@@ -1380,6 +1660,65 @@ function drawMallet(ctx, id, pos, L, t, now) {
   ctx.restore();
 }
 
+/* ---- 群衆の杵（その場で上げ下げする短い杵） ---- */
+function drawChorusMallet(ctx, def, pos, L, t, now) {
+  const unit = L.unit * pos.sc;
+  const out = pos.x < L.mx ? -1 : 1;              // 臼から見て外側の肩
+  const shX = pos.x + out * 8.6 * unit * (def.bw || 1);
+  const shY = pos.y - 62 * unit;
+  const k = sceneState.k[def.id] != null ? sceneState.k[def.id] : 0.06;
+  const upDeg = out < 0 ? 225 : -45;              // 振り上げ：斜め外側（顔を横切らない）
+  const hitDeg = upDeg + (out > 0 ? 130 : -130);  // 振り下ろし：自分の前へ
+  const deg = upDeg + (hitDeg - upDeg) * k;
+  const ang = deg * Math.PI / 180;
+  const dx = Math.cos(ang), dy = Math.sin(ang);
+  const len = 28 * unit;
+  const hx = shX + dx * len, hy = shY + dy * len;
+  const handX = shX + dx * 8 * unit, handY = shY + dy * 8 * unit;
+  ctx.save();
+  ctx.globalAlpha = pos.alpha == null ? 1 : pos.alpha;
+  // 杵を持つ腕（もう1本は体の反対側に下ろしてある＝腕は2本）
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = def.shirt;
+  ctx.lineWidth = 4.8 * unit;
+  ctx.beginPath();
+  ctx.moveTo(shX, shY);
+  ctx.quadraticCurveTo((shX + handX) / 2 + out * 1.4 * unit, (shY + handY) / 2 + 1.2 * unit, handX, handY);
+  ctx.stroke();
+  countArm(def.id);
+  countMallet(def.id);
+  // 柄
+  ctx.strokeStyle = '#8f7658';
+  ctx.lineWidth = 1.5 * unit;
+  ctx.beginPath(); ctx.moveTo(shX + dx * 1.2 * unit, shY + dy * 1.2 * unit); ctx.lineTo(hx, hy); ctx.stroke();
+  // 頭（横木）
+  const bw = 12 * unit, bt = 4.4 * unit;
+  ctx.save();
+  ctx.translate(hx, hy);
+  ctx.rotate(ang + Math.PI / 2);
+  ctx.fillStyle = '#b0936b';
+  rr(ctx, -bw / 2, -bt / 2, bw, bt, bt * 0.42); ctx.fill();
+  ctx.restore();
+  // 手
+  ctx.fillStyle = def.skin;
+  ctx.beginPath(); ctx.arc(handX, handY, 2.6 * unit, 0, 6.2832); ctx.fill();
+  ctx.restore();
+}
+
+/* ---- 群衆の立ち位置（奥の列ほど小さく、上へ） ---- */
+function extraPos(m, L, now) {
+  let x = L.W * m.x, y = L.H * m.g, sc = m.sc, alpha = 1;
+  const e = now - m.enterAt;
+  if (e < 820) {
+    const p = Math.max(0, e / 820);
+    const es = 1 - Math.pow(1 - p, 3);
+    alpha = Math.min(1, 0.08 + p * 2.6);
+    y += (1 - es) * L.H * 0.045;   // 奥からすっと立ち上がる
+    sc *= 0.92 + 0.08 * es;
+  }
+  return { x: x, y: y, sc: sc, alpha: alpha };
+}
+
 /* ---- シーン全体の描画 ---- */
 function drawScene(t, now) {
   const ctx = el.ctx;
@@ -1403,20 +1742,28 @@ function drawScene(t, now) {
 
   // このフレームで描く腕の本数を数え直す（検証用）
   sceneState.armCount = {};
+  sceneState.malletCount = {};
   sceneState.countArms = true;
 
   // 背景（曇った庭先）
   if (bgLayer) ctx.drawImage(bgLayer, -12, -12, stageW + 24, stageH + 24);
   else { ctx.fillStyle = '#c9c5b7'; ctx.fillRect(-12, -12, stageW + 24, stageH + 24); }
 
-  // キャラクター（奥から）
+  // 人物：奥の群衆から手前の5人へ（Z順・奥→手前）
+  const figs = [];
+  for (const m of S.extras) figs.push({ type: 'crowd', def: m.def, pos: extraPos(m, L, now), z: m.z });
   for (let slot = 2; slot >= 0; slot--) {
     if (!S.entered[slot]) continue;
-    const id = S.intruders[slot];
-    drawOne(ctx, id, intruderPos(slot, L, now), t, L);
+    figs.push({ type: 'core', def: PEOPLE[S.intruders[slot]], pos: intruderPos(slot, L, now), z: 30 + (2 - slot) });
   }
-  drawOne(ctx, 'kaeshite', { x: L.W * STAGE.kaeshite.x, y: L.H * STAGE.kaeshite.g, sc: STAGE.kaeshite.sc, alpha: 1 }, t, L);
-  drawOne(ctx, 'tsukite', { x: L.W * STAGE.tsukite.x, y: L.H * STAGE.tsukite.g, sc: STAGE.tsukite.sc, alpha: 1 }, t, L);
+  figs.push({ type: 'core', def: PEOPLE.kaeshite, pos: { x: L.W * STAGE.kaeshite.x, y: L.H * STAGE.kaeshite.g, sc: STAGE.kaeshite.sc, alpha: 1 }, z: 40 });
+  figs.push({ type: 'core', def: PEOPLE.tsukite, pos: { x: L.W * STAGE.tsukite.x, y: L.H * STAGE.tsukite.g, sc: STAGE.tsukite.sc, alpha: 1 }, z: 41 });
+  figs.sort((a, b) => a.z - b.z);
+  for (const f of figs) {
+    drawOne(ctx, f.def, f.pos, t, L);
+    // 群衆の杵は自分の体と一緒に描いて、臼の後ろに隠れる
+    if (f.type === 'crowd') drawChorusMallet(ctx, f.def, f.pos, L, t, now);
+  }
 
   // 臼と餅
   drawMortar(ctx, L, t, now);
@@ -1429,9 +1776,9 @@ function drawScene(t, now) {
     const id = S.intruders[slot];
     const pos = intruderPos(slot, L, now);
     if (pos.alpha < 0.12) continue;
-    drawMallet(ctx, id, pos, L, t, now);
+    drawMallet(ctx, PEOPLE[id], pos, L, t, now);
   }
-  drawMallet(ctx, 'tsukite', { x: L.W * STAGE.tsukite.x, y: L.H * STAGE.tsukite.g, sc: STAGE.tsukite.sc, alpha: 1 }, L, t, now);
+  drawMallet(ctx, PEOPLE.tsukite, { x: L.W * STAGE.tsukite.x, y: L.H * STAGE.tsukite.g, sc: STAGE.tsukite.sc, alpha: 1 }, L, t, now);
 
   sceneState.countArms = false;
   ctx.restore();
@@ -1439,7 +1786,7 @@ function drawScene(t, now) {
 
 /* ---- 顔つきの仕上がりを撮る（最後のつき手のアップ） ---- */
 function captureFace(id) {
-  const def = PEOPLE[id] || PEOPLE.tsukite;
+  const def = defOf(id);
   const fallback = 'assets/' + def.portrait;
   try {
     const c = document.createElement('canvas');
@@ -1459,7 +1806,7 @@ function captureFace(id) {
     g.save();
     g.translate(256, 238 + 86.5 * scale);
     g.scale(scale, scale);
-    drawBody(g, id, 0, 0.4);
+    drawBody(g, def, 0, 0.4);
     g.restore();
     const url = c.toDataURL('image/jpeg', 0.88);
     return (url && url.length > 2000) ? url : fallback;
@@ -1658,7 +2005,9 @@ window.__MOCHI__ = {
       dir: S.rhythm ? S.rhythm.dir : 0,
       pairs: S.rhythm ? S.rhythm.pairs : 0,
       endActor: S.endActor,
-      hitters: ['tsukite'].concat(enteredIntruderIds()),
+      hitters: personLineIds(),
+      people: totalPeople(), hard: 2 + S.entered.filter(Boolean).length,
+      extras: S.extras.length, nextCrowdAt: S.nextCrowdAt,
       pauseUntil: S.pauseUntil, pauseLeft: S.pauseUntil ? S.pauseUntil - now : 0,
       entered: S.entered.slice(), lastActor: S.lastActor,
       judge: el.judge.hidden ? '' : el.judge.textContent,
@@ -1666,12 +2015,30 @@ window.__MOCHI__ = {
       cdText: cd ? el.countdownMain.textContent : '',
     };
   },
+  // 検証用：群衆をすぐに n 人まで増やす（実際の到着と同じ描画・同じ定義）
+  spawnCrowd(n) {
+    const now = performance.now();
+    while (S.extras.length < n) {
+      const m = makeCrowdMember(now - 900);
+      const b = beatOf(m.key);
+      b.ownPeriod = 2 * chaosBase(S.count); b.lastHit = now; b.real = false;
+      S.chaos = true;
+    }
+    while (S.nextCrowdAt <= S.count) S.nextCrowdAt += nextCrowdGap();
+    resetPlanQueue();
+    updateHud(true);
+    return S.extras.length;
+  },
+  crowd() {
+    return S.extras.map((m) => ({ key: m.key, face: m.def.face, x: Math.round(m.x * 1000) / 1000, g: Math.round(m.g * 1000) / 1000, sc: Math.round(m.sc * 1000) / 1000, row: Math.round(m.z), flip: m.def.flip, shirt: m.def.shirt }));
+  },
   setOrder(arr) { S.fixedOrder = true; S.order = arr.slice(); },
   clearFixedOrder() { S.fixedOrder = false; },
   setLives(n) { S.lives = n; updateHud(); },
   hits() { return S.hitLog.slice(); },
   k() { const out = {}; for (const id in sceneState.k) out[id] = Math.round(sceneState.k[id] * 1000) / 1000; return out; },
   arms() { return Object.assign({}, sceneState.armCount); },
+  mallets() { return Object.assign({}, sceneState.malletCount); },
   beat() {
     const out = {};
     for (const id in sceneState.beat) {
