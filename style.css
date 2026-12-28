@@ -246,6 +246,21 @@ button { font-family: inherit; color: inherit; }
   pointer-events: none;
   transform-origin: 100% 50%;
 }
+/* いまの拍パターン（控えめ・連打と返しの区別） */
+.rhythm-chip {
+  position: absolute; left: 50%; top: 8px;
+  transform: translateX(-50%);
+  padding: 0 8px 1px;
+  background: rgba(239, 236, 224, .58);
+  border: 1px solid rgba(44, 42, 38, .20);
+  border-radius: 2px;
+  font-size: 11px;
+  letter-spacing: .10em;
+  color: rgba(44, 42, 38, .74);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.rhythm-chip em { font-style: normal; font-weight: 600; color: #3f4a33; }
 .crowd-count.bump { animation: crowdBump 460ms ease-out; }
 @keyframes crowdBump {
   0% { transform: scale(1); color: rgba(44, 42, 38, .64); }
@@ -407,6 +422,19 @@ button { font-family: inherit; color: inherit; }
   box-shadow: inherit;
 }
 .timing-note.intruder { --hit: #b8762c; --hit-edge: #fff9ec; --hit-ring: rgba(122, 70, 18, .8); }
+.timing-note.crowd { --hit: #6c6458; --hit-edge: #f3efe4; --hit-ring: rgba(60, 56, 48, .62); }
+/* 返し（はい）のメイン印：太く長い縦棒＋大きな点。これが的に届いた瞬間に返す */
+.timing-note.tapmark { width: 4px; height: 26px; margin-left: -2px; top: 4px; border-radius: 2px; }
+.timing-note.tapmark::before { width: 9px; height: 9px; margin-left: -4.5px; top: -8px; }
+/* 連打（ぺた・ぺたん・とん）の小さな拍印：細く短い点。タップの目印ではない */
+.timing-note.beatmark {
+  width: 2px; height: 11px; margin-left: -1px; top: 13px;
+  border-radius: 1px;
+  opacity: .72;
+  box-shadow: 0 0 0 1px var(--hit-edge), 0 0 0 1.5px var(--hit-ring);
+}
+.timing-note.beatmark::before { width: 5px; height: 5px; margin-left: -2.5px; top: -4px; }
+.timing-note.beatmark.past { opacity: .32; }
 .timing-note.past { opacity: .5; }
 .timing-note.off { display: none; }
 .timing.dim .timing-note { opacity: .45; }
