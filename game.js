@@ -82,6 +82,38 @@ function pickEnding(count) {
   return ENDINGS[ENDINGS.length - 1];
 }
 
+/* ---------------- 結果のシェア（X） ----------------
+   その回の実際の結果（人数・回数・結末タイトル）を文面に自動で入れる。
+   - 3人以上：『餅をつく』で34人集まって102回つきました。\n「臼のまわりに、全員が集まった」\n<公開URL>
+   - 0回や2人のとき：『餅をつく』で0回でした。\n「見学」\n<公開URL> */
+function shareTextFor(count, people, title) {
+  const head = people > 2
+    ? '『餅をつく』で' + people + '人集まって' + count + '回つきました。'
+    : '『餅をつく』で' + count + '回でした。';
+  return head + '\n「' + title + '」\n' + SHARE_URL;
+}
+function shareIntentUrlFor(count, people, title) {
+  return SHARE_BASE + '?text=' + encodeURIComponent(shareTextFor(count, people, title));
+}
+function updateShareLink() {
+  if (!el.btnShareX) return;
+  el.btnShareX.href = S.result
+    ? shareIntentUrlFor(S.result.count, S.result.people, S.result.title)
+    : SHARE_BASE;
+}
+function shareInfo() {
+  const href = el.btnShareX ? el.btnShareX.href : '';
+  const m = /[?&]text=([^&]*)/.exec(href);
+  let text = '';
+  try { text = m ? decodeURIComponent(m[1]) : ''; } catch (e) { text = m ? m[1] : ''; }
+  return {
+    href: href, text: text, result: S.result ? Object.assign({}, S.result) : null,
+    target: el.btnShareX ? el.btnShareX.getAttribute('target') : null,
+    rel: el.btnShareX ? el.btnShareX.getAttribute('rel') : null,
+    label: el.btnShareX ? el.btnShareX.textContent : null,
+  };
+}
+
 /* ---------------- ステージの配置（画面に対する割合） ---------------- */
 const STAGE = {
   tsukite:  { x: 0.235, g: 0.805, sc: 1.00 },
@@ -192,7 +224,7 @@ const el = {
   cueLine: $('cueLine'), tapZone: $('tapZone'),
   resTitle: $('resTitle'), resLine: $('resLine'), resCount: $('resCount'), resCombo: $('resCombo'), resBest: $('resBest'),
   resFace: $('resFace'), resFaceCap: $('resFaceCap'), resNote: $('resNote'),
-  btnRetry: $('btnRetry'), btnResZukan: $('btnResZukan'), btnResTitle: $('btnResTitle'),
+  btnRetry: $('btnRetry'), btnResZukan: $('btnResZukan'), btnResTitle: $('btnResTitle'), btnShareX: $('btnShareX'),
   zukanProgress: $('zukanProgress'), zukanGrid: $('zukanGrid'), btnZukanBack: $('btnZukanBack'),
   btnHowBack: $('btnHowBack'),
   ctx: null,
@@ -243,25 +275,56 @@ const Sound = {
     o.connect(g); g.connect(this.master);
     o.start(t); o.stop(t + dur + 0.04);
   },
-  dosu(variant) {
+  // when: いまから何秒後に鳴らすか（ゲーム側の拍グリッドに合わせて先予約する）
+  // beatMs: その人数の1拍（BAR_MS / N）。短い（＝人数が多い）ほど音を短く軽く・小さめにして、
+  // 高人数（10人・20人・34人〜）でも打音が重なって割れたり濁ったりしないようにする。
+  dosu(variant, when = 0, beatMs = 500) {
+    if (beatMs < 60) {
+      // 25人以上〜：ごく短い木の「カッ」（1拍 43ms でも重ならない）
+      this.tone(variant === 'crowd' ? 225 : variant === 'intruder' ? 195 : 165, 105, 0.032, 0.12, 'triangle', when);
+      this.noise(0.018, variant === 'crowd' ? 1200 : 850, 1.2, 0.065, 'bandpass', when);
+      return;
+    }
+    if (beatMs < 120) {
+      // 13〜24人：短く軽い「ぺた」（0.06s・音量ひかえめ）
+      this.tone(variant === 'crowd' ? 190 : variant === 'intruder' ? 158 : 138, 68, 0.058, 0.19, 'triangle', when);
+      this.noise(0.032, variant === 'crowd' ? 900 : 600, 1.0, 0.10, 'bandpass', when);
+      return;
+    }
+    if (beatMs < 200) {
+      // 8〜12人：やや短め（音色はそのままに少し絞る）
+      if (variant === 'crowd') {
+        this.tone(152, 74, 0.085, 0.24, 'triangle', when);
+        this.noise(0.045, 520, 1.0, 0.18, 'bandpass', when);
+        return;
+      }
+      if (variant === 'intruder') {
+        this.tone(132, 54, 0.14, 0.32, 'triangle', when);
+        this.noise(0.09, 320, 0.8, 0.22, 'lowpass', when);
+        return;
+      }
+      this.tone(116, 46, 0.15, 0.38, 'triangle', when);
+      this.noise(0.10, 240, 0.7, 0.28, 'lowpass', when);
+      return;
+    }
     if (variant === 'crowd') {
       // 群衆の杵：乾いた短い「とん」
-      this.tone(152, 74, 0.11, 0.30, 'triangle');
-      this.noise(0.06, 520, 1.0, 0.26, 'bandpass');
-      this.noise(0.025, 1500, 1.3, 0.05, 'bandpass');
+      this.tone(152, 74, 0.11, 0.30, 'triangle', when);
+      this.noise(0.06, 520, 1.0, 0.26, 'bandpass', when);
+      this.noise(0.025, 1500, 1.3, 0.05, 'bandpass', when);
       return;
     }
     if (variant === 'intruder') {
       // 乱入者の杵：ほんの少し軽く、高い「ぺたん」
-      this.tone(128, 50, 0.20, 0.42, 'triangle');
-      this.noise(0.13, 310, 0.8, 0.34, 'lowpass');
-      this.noise(0.04, 1050, 1.2, 0.07, 'bandpass');
+      this.tone(128, 50, 0.20, 0.42, 'triangle', when);
+      this.noise(0.13, 310, 0.8, 0.34, 'lowpass', when);
+      this.noise(0.04, 1050, 1.2, 0.07, 'bandpass', when);
       return;
     }
-    this.tone(112, 42, 0.22, 0.5, 'triangle'); this.noise(0.15, 230, 0.7, 0.42, 'lowpass');
+    this.tone(112, 42, 0.22, 0.5, 'triangle', when); this.noise(0.15, 230, 0.7, 0.42, 'lowpass', when);
   },
   // 返し手への合図：控えめな木の音（「はい」の合図感）
-  hai() { this.tone(430, 392, 0.07, 0.085, 'sine', 0.03); this.noise(0.03, 1900, 1.4, 0.035, 'bandpass', 0.03); },
+  hai(when = 0) { this.tone(430, 392, 0.07, 0.085, 'sine', when + 0.03); this.noise(0.03, 1900, 1.4, 0.035, 'bandpass', when + 0.03); },
   peta(alt) {
     if (alt) { this.noise(0.11, 740, 0.9, 0.20, 'bandpass'); this.tone(168, 106, 0.09, 0.13, 'sine'); return; }
     this.noise(0.11, 820, 0.9, 0.22, 'bandpass'); this.tone(185, 120, 0.09, 0.14, 'sine');
@@ -313,6 +376,9 @@ const S = {
   gaugeSnap: null,  gaugeSnap: null,        // 目盛りの印の最新の描画値（検証用）
   zoneFlashUntil: 0,
   hitLog: [],             // 打音の記録（検証用）
+  audioQueue: [],         // 拍グリッドに合わせて先予約する打音（{ t, kind:'hit', actor, last }）
+  audioLog: [],           // 音の予約記録（検証用）
+  result: null,           // 結果画面にいま出している回の結果（{ count, people, title, endingId, combo }）
   judgeUntil: 0, cueUntil: 0, captionUntil: 0, tagUntil: 0,
   shakeUntil: 0,
   hiddenPause: false,
@@ -325,16 +391,22 @@ const S = {
 const GOOD_HALF = 0.20;      // 「ちょうどいい」の幅（±20%）
 const GOOD_MIN_MS = 160;     // 速い間隔でも必ず残す「ちょうどいい」の最低幅（±160ms）
 const EDGE = 0.06;           // 杵が下りている端（はさまれた）
-const CALM_T = 1450;         // 序盤（0〜7回）の周期 ms
+const BAR_MS = 1450;         // 1小節の長さ ms（全人数共通）。N人 = BAR_MS を N等分した N拍子
+const CALM_T = BAR_MS;       // 序盤（2人）= 1小節そのもの（1450ms）
 const LEAD_MS = 1800;        // 目盛りの印が右端（100%）から左の的に届くまでの時間（一定の速さ）
 const NOTE_TAIL_MS = 120;    // 印が的を通り過ぎてから消えるまでの猶予 ms
 const TARGET_PCT = 25;       // 的の中心（レール左寄りの 25%）
 const PLAN_AHEAD = 4;        // 先読みしておくフレーズの数（いまのフレーズ＋先4つ）
 const MIN_TAP_GAP = 780;     // 返し（タップ）どうしの最短間隔 ms（公平さの下限）
 const HIT_MIN_GAP = 150;     // 連打の打音どうしの最短間隔 ms
-const THREE_BEAT = 350;      // 3人（ぺた・ぺた・はい）の1拍 ms（320〜380）
-const FOUR_BEAT = 340;       // 4人（ぺた・ぺた・ぺた・はい）の1拍 ms
 const HIT_TAIL_MS = 150;     // 連打の小さな拍印が的を通り過ぎてから消えるまでの猶予 ms
+// 人数 = 拍子：N人 のとき 1小節（BAR_MS・全人数で一定）を完全に N 等分する。
+//   beat = BAR_MS / N、ぺた は N-1 回（0, beat, …, (N-2)*beat）、はい は N 拍目（(N-1)*beat）。
+//   次の小節の ぺた はちょうど BAR_MS 後 → 拍は途切れずに等間隔のままループし、タップ間隔は常に BAR_MS。
+//   2人: ぺた(0) はい(725) / 3人: ぺた(0) ぺた(483.3) はい(966.7) / 5人: ぺた×4(290刻み) はい(1160) …
+const AUDIO_LOOKAHEAD_MS = 120;     // 音は拍グリッドの時刻に合わせて 120ms 先までを AudioContext に予約する
+const SHARE_URL = 'https://ringo-games.github.io/chaos-mochi/';
+const SHARE_BASE = 'https://x.com/intent/post';
 
 // 「ちょうどいい」の許容幅（ms・片側）。周期の ±GOOD_HALF と最低幅 GOOD_MIN_MS の大きいほう。
 // 判定（onTap）と的の幅表示（gaugeHalfPct）は必ずこの同じ値を使う。
@@ -353,6 +425,7 @@ const COUNT_TOTAL = COUNT_STEPS.reduce((a, b) => a + b.dur, 0);
 function showScreen(name) {
   if (S.screen === 'play' && name !== 'play') {
     S.playing = false; S.cycle = null; S.pauseUntil = 0; S.countdown = null;
+    S.audioQueue = [];
     if (el.countdown) el.countdown.hidden = true;
   }
   for (const k in el.screens) el.screens[k].classList.toggle('active', k === name);
@@ -444,6 +517,7 @@ function startGame() {
   S.nextCrowdAt = 24 + nextCrowdGap();
   S.pendingIntrusion = -1; S.pendingDouble = false; S.lastKind = '';
   S.nextHitActor = 'tsukite'; S.endActor = null; S.hitLog = []; S.tapLog = [];
+  S.audioQueue = []; S.audioLog = []; S.result = null; updateShareLink();
   S.lastActor = 'tsukite';
   S.cycle = null;
   S.phraseSeq = 0; S.planIdx = 0; S.planCursor = 0;
@@ -504,19 +578,20 @@ function updateCountdownDom(now) {
 }
 
 /* ============================================================
-   人数別リズム（フレーズ制）
-   - 2人（つき手1＋返し手1） : ぺた → はい           （1打 → 返す・1450ms周期）
-   - 3人（つき手2＋返し手1） : ぺた・ぺた → はい！    （350ms の2連打 → 返す・3拍子）
-   - 4人（つき手3＋返し手1） : ぺた・ぺた・ぺた → はい！（340ms の3連打 → 返す・4拍子）
-   - 5人・6人（つき手4・5）  : 4連打・5連打（少しずつ速い「波」）→ はい！
-   - 7人以上（無限増員）     : 3〜5連打＋波／タメ／変拍子／ずれ の変則連打 → はい！
-   1フレーズ = [連打 N打] → [返しの余白（タップ中心はその真ん中）]。
-   連打の1打1打は、つき手が順番に杵を振り下ろして音が鳴る。
-   プレイヤーが返すのは「返し」のメイン印（最後の打音のあと）だけ。
+   人数 = 拍子（N連符・1小節の長さは全人数で同じ）
+   - 1小節 = BAR_MS（1450ms）。N人 のとき 1小節を完全に N 等分し、beat = BAR_MS / N。
+   - ぺた（打音）は N-1 回：0, beat, 2beat, …, (N-2)beat
+   - はい（タップ）は N 拍目：(N-1)*beat = 最後のぺた のちょうど1拍後（= 返しの余白の真ん中）
+   - 次の小節の先頭の ぺた はちょうど BAR_MS 後。はい から次の ぺた までまた1拍 → 等間隔のまま途切れなくループ。
+     2人（2拍子）: ぺた(0)    はい(725)
+     3人（3拍子）: ぺた(0) ぺた(483.3) はい(966.7)
+     4人（4拍子）: ぺた(0) ぺた(362.5) ぺた(725) はい(1087.5)
+     5人（5拍子）: ぺた×4（290刻み） はい(1160)
+     6人（6拍子）: ぺた×5（241.7刻み） はい(1208.3)
+     10人（10拍子）: ぺた×9（145刻み） はい(1305)
+   - どの人数も タップ間隔 = BAR_MS = 1450ms で一定（MIN_TAP_GAP=780ms を大きく上回る）。
+   - 連打の1打1打は、返し手以外の N-1 人が順番に杵を振り下ろして鳴らす。変則・タメ・ずれは入れない。
    ============================================================ */
-const VARIANT_JP = { wave: '波', rubato: 'タメ', odd: '変拍子', stumble: 'ずれ' };
-const VARIANT_ORDER = ['wave', 'rubato', 'odd', 'stumble'];
-
 function defOf(id) { return PEOPLE[id] || S.crowdDefs[id] || PEOPLE.tsukite; }
 
 function enteredIntruderIds() {
@@ -535,110 +610,54 @@ function personLineIds() {
   return out;
 }
 
-/* ---- 連打の拍の形（間隔の倍率） ---- */
-function waveMults(m) {            // 波：だんだん速く打つ
-  if (m <= 1) return [1];
-  const out = [];
-  for (let i = 0; i < m; i++) out.push(1.15 - 0.35 * i / (m - 1));   // 1.15 → 0.80
-  return out;
-}
-const VARIANT_MULTS = {
-  wave: (m) => waveMults(m),
-  rubato: (m) => { const a = new Array(m).fill(1); a[m - 1] = 1.5; return a; },              // タメ：最後の1打の前だけ長く溜める
-  odd: (m) => {                                                                             // 変拍子：速い間→遅い間（はずんだ拍）
-    const a = new Array(m).fill(1);
-    if (m >= 3) { a[1] = 0.62; a[2] = 1.38; }
-    else if (m === 2) { a[0] = 0.70; a[1] = 1.45; }
-    return a;
-  },
-  stumble: (m) => {                                                                         // ずれ：1発だけ遅れて、次の1発が詰まる
-    const a = new Array(m).fill(1);
-    if (m >= 3) { a[m - 2] = 1.32; a[m - 1] = 0.80; }
-    else if (m === 2) { a[0] = 1.30; a[1] = 0.80; }
-    return a;
-  },
-};
+function r2(v) { return Math.round(v * 100) / 100; }
 
-function rhythmLabelHtml(kind, variant, L) {
-  if (kind === 'calm') return 'ぺた・<em>はい</em>';
-  if (kind === 'two') return 'ぺた・ぺた・<em>はい</em>';
-  if (kind === 'three') return 'ぺた・ぺた・ぺた・<em>はい</em>';
-  const vj = VARIANT_JP[variant] || '';
-  return '連打・' + vj + '　ぺた×' + L + '・<em>はい</em>';
+// 拍子の表記：6拍子までは全部表記（3拍子　ぺた・ぺた・はい）、7拍子以上は「N拍子（ぺた×(N-1)・はい）」
+function rhythmLabelHtml(beats) {
+  const N = Math.max(2, beats | 0);
+  if (N <= 6) {
+    const arr = [];
+    for (let i = 0; i < N - 1; i++) arr.push('ぺた');
+    arr.push('<em>はい</em>');
+    return N + '拍子　' + arr.join('・');
+  }
+  return N + '拍子（ぺた×' + (N - 1) + '・<em>はい</em>）';
 }
-function rhythmLabelText(kind, variant, L) {
-  return rhythmLabelHtml(kind, variant, L).replace(/<[^>]+>/g, '');
+function rhythmLabelText(beats) {
+  return rhythmLabelHtml(beats).replace(/<[^>]+>/g, '');
 }
 
 function rhythmGuideLine(people) {
-  if (people <= 2) return 'ぺた、に合わせて餅を返す';
-  if (people === 3) return 'ぺた・ぺた、はい。二人で続けて打つ';
-  if (people === 4) return 'ぺた・ぺた・ぺた、はい。三人で打つ';
-  if (people === 5) return '連打がはじまる。大きい印が的に来たら返す';
-  return '連打リズム。返すのは、大きい印が的に来たとき';
+  if (people <= 2) return '2拍子。ぺた、に合わせて餅を返す';
+  if (people === 3) return '3拍子。ぺた・ぺた、はい';
+  if (people === 4) return '4拍子。ぺた・ぺた・ぺた、はい';
+  if (people === 5) return '5拍子。連打のあと、大きい印が的に来たら返す';
+  return people + '拍子。返すのは、大きい印が的に来たとき';
 }
 
-/* ---- 1フレーズを計画する（S.plan* を進める） ---- */
+/* ---- 1フレーズ（1小節 = N拍子）を計画する（S.plan* を進める） ---- */
 function planPhrase() {
   const people = S.planPeople;
   const hitters = S.planHitters;
-  const n = hitters.length;                 // つき手の人数 = people - 1
+  const n = hitters.length;                 // 打つ人（返し手以外の全員）= people - 1
   const idx = S.planIdx++;
-  const seed = S.crowdSeed || 0;
-  let kind, intervals, variant = null;
-
-  if (people <= 2 || n <= 1) {
-    kind = 'calm';
-    intervals = [];                         // ぺた 1打 → はい
-  } else if (people === 3) {
-    kind = 'two';
-    intervals = [THREE_BEAT];               // ぺた・ぺた → はい（350ms・3拍子）
-  } else if (people === 4) {
-    kind = 'three';
-    intervals = [FOUR_BEAT, FOUR_BEAT];     // ぺた・ぺた・ぺた → はい（340ms・4拍子）
-  } else {
-    // 5人以上：連打（3〜5連打）＋波・タメ・変拍子・ずれ
-    const beat = Math.max(250, 330 - (people - 5) * 12);   // 人が増えるほど少しずつ速く
-    let L;
-    if (people === 5) { L = 4; variant = 'wave'; }
-    else if (people === 6) { L = 5; variant = 'wave'; }
-    else {
-      variant = VARIANT_ORDER[(idx + seed) % VARIANT_ORDER.length];
-      L = 3 + ((idx + seed) % 3);           // 3〜5連打を巡る
-    }
-    if (L > n) L = n;
-    if (L < 2) L = 2;
-    intervals = VARIANT_MULTS[variant](L - 1).map((mul) => Math.max(HIT_MIN_GAP, Math.round(beat * mul)));
-    kind = variant;
-  }
-
-  const L = 1 + intervals.length;
+  const N = Math.max(2, people);            // N人 = N拍子
+  const beat = BAR_MS / N;                  // 1拍 = 1小節 / N（完全等分）
+  const L = N - 1;                          // ぺた の回数（= 打つ人全員が1回ずつ）
   const hits = [];
-  let at = 0;
   for (let i = 0; i < L; i++) {
-    hits.push({ actor: hitters[(S.planCursor + i) % n], at: at });
-    if (i < intervals.length) at += intervals[i];
+    hits.push({ actor: hitters[(S.planCursor + i) % n], at: r2(i * beat) });
   }
   S.planCursor = (S.planCursor + L) % n;
 
-  const lastAt = at;                        // 最後の打音の位置
-  const lastIv = intervals.length ? intervals[intervals.length - 1] : CALM_T / 2;
-  let RG, tapAt, dur;
-  if (kind === 'calm') {
-    RG = CALM_T;                            // 2人：1打ごとに1450msでゆったり
-    tapAt = CALM_T / 2;
-    dur = CALM_T;
-  } else {
-    // 返しの余白：最後の間隔の2倍（560〜820ms）。タップ中心はその真ん中。
-    RG = Math.max(560, Math.min(820, Math.round(lastIv * 2)));
-    tapAt = lastAt + Math.round(RG / 2);
-    dur = lastAt + RG;
-    if (dur < MIN_TAP_GAP + 160) { dur = MIN_TAP_GAP + 160; RG = dur - lastAt; tapAt = lastAt + Math.round(RG / 2); }
-  }
+  const lastAt = hits[L - 1].at;            // 最後の ぺた の位置
+  const dur = BAR_MS;                       // 1小節の長さ（全人数で同じ）
+  const RG = r2(dur - lastAt);              // 最後のぺた → 次の小節のぺた（2拍ぶん）。タップはその真ん中
+  const tapAt = r2(lastAt + RG / 2);        // はい（N拍目）= (N-1)*beat
   return {
-    idx: idx, kind: kind, variant: variant, hits: hits,
-    intervals: intervals, dur: dur, tapAt: tapAt, returnGap: RG,
-    label: rhythmLabelHtml(kind, variant, L), labelText: rhythmLabelText(kind, variant, L),
+    idx: idx, kind: 'beats', beats: N, beat: beat, variant: null, hits: hits,
+    dur: dur, tapAt: tapAt, returnGap: RG,
+    label: rhythmLabelHtml(N), labelText: rhythmLabelText(N),
   };
 }
 
@@ -726,6 +745,12 @@ function ensureNotePool(n) {
 function updateGaugeNotes(now) {
   const marks = upcomingMarks();
   ensureNotePool(marks.length);
+  // 人数が多い（1拍が短い）ときは、隣り合う ぺた の点が重ならないよう細く詰める
+  const beats = S.cycle ? S.cycle.beats : 2;
+  if (el.timing) {
+    el.timing.classList.toggle('dense', beats >= 15);
+    el.timing.classList.toggle('ultra', beats >= 25);
+  }
   const notes = el.timingNotes || [];
   const snap = [];
   let i = 0;
@@ -754,7 +779,7 @@ function updateGaugeNotes(now) {
     });
   }
   for (; i < notes.length; i++) notes[i].classList.add('off');
-  S.gaugeSnap = { now: Math.round(now * 10) / 10, notes: snap };
+  S.gaugeSnap = { now: Math.round(now * 10) / 10, nowRaw: now, notes: snap };
 }
 
 function startNextPhrase(now) {
@@ -769,7 +794,7 @@ function startPhrase(p, now) {
   S.phraseSeq = (S.phraseSeq || 0) + 1;
   S.cycle = {
     start: now, dur: p.dur, tapAt: p.tapAt, returnGap: p.returnGap,
-    kind: p.kind, variant: p.variant || null, label: p.labelText, labelHtml: p.label,
+    kind: p.kind, beats: p.beats, beat: p.beat, variant: p.variant || null, label: p.labelText, labelHtml: p.label,
     hits: p.hits.map((h) => ({ actor: h.actor, at: h.at })),
     nextHitIdx: 1, resolved: false, peta: false, feint: false,
     prev: p.hits[0].actor, actor: p.hits[p.hits.length - 1].actor,
@@ -777,11 +802,55 @@ function startPhrase(p, now) {
   };
   S.lastKind = p.kind;
   S.nextHitActor = S.cycle.actor;
+  // 音はこのフレーズの拍グリッドの時刻どおりに先予約する（updateGame が 120ms 先まで順に鳴らす）。
+  // 境界の手前で先に積まれたフレーズ（_audioPre）は二重に積まない。
+  if (!p._audioPre) queuePhraseAudio(S.cycle, now);
   // 先頭の1打（at=0）をいま鳴らす
   fireHit(S.cycle, 0);
   // 目盛り：的の幅を今の返しの余白の判定幅に合わせる
   setGaugeZone(S.cycle.returnGap);
-  if (el.rhythmChip) el.rhythmChip.innerHTML = p.label;
+  if (el.rhythmChip) {
+    el.rhythmChip.innerHTML = p.label;
+    el.rhythmChip.classList.toggle('long', p.beats >= 5 && p.beats <= 6);   // 5・6拍子の全部表記は少し詰める
+  }
+}
+
+// 音の予約：1フレーズの打音（と最後の打音に続く「はい」の合図音）を拍グリッドの時刻で積む
+function queuePhraseAudio(cyc, startT) {
+  for (let i = 0; i < cyc.hits.length; i++) {
+    S.audioQueue.push({ t: startT + cyc.hits[i].at, kind: 'hit', actor: cyc.hits[i].actor, last: i === cyc.hits.length - 1, beatMs: cyc.beat, phrase: cyc.seq, at: cyc.hits[i].at });
+  }
+}
+// 拍グリッドの時刻が近づいた予約を、その時刻ちょうどに鳴るよう AudioContext へ渡す
+function pumpAudio(now) {
+  const q = S.audioQueue;
+  while (q.length && q[0].t - now <= AUDIO_LOOKAHEAD_MS) {
+    const ev = q.shift();
+    const when = Math.max(0, (ev.t - now) / 1000);
+    if (ev.kind === 'hit') {
+      const def = defOf(ev.actor);
+      const beatMs = ev.beatMs || 500;
+      if (ev.actor === 'tsukite') Sound.dosu(undefined, when, beatMs);
+      else if (def.crowd) Sound.dosu('crowd', when, beatMs);
+      else Sound.dosu('intruder', when, beatMs);
+      if (ev.last) Sound.hai(when);
+    }
+    S.audioLog.push({
+      t: Math.round((ev.t - (S.freezeOffset || 0)) * 10) / 10,
+      at: Math.round((now + when * 1000 - (S.freezeOffset || 0)) * 10) / 10,
+      kind: ev.kind, actor: ev.actor || null, last: !!ev.last, when: Math.round(when * 10000) / 10,
+      phrase: ev.phrase || null, at0: ev.at != null ? ev.at : null,
+    });
+    if (ev.kind === 'hit' && ev.last) {
+      // 最後の打音と同時に予約する「はい」の合図音（30ms 後に鳴り始める）
+      S.audioLog.push({
+        t: Math.round((ev.t + 30 - (S.freezeOffset || 0)) * 10) / 10,
+        at: Math.round((now + (when + 0.03) * 1000 - (S.freezeOffset || 0)) * 10) / 10,
+        kind: 'hai', actor: null, last: true, when: Math.round((when + 0.03) * 10000) / 10,
+      });
+    }
+    if (S.audioLog.length > 4000) S.audioLog.shift();
+  }
 }
 
 // 連打の1打：その人が実際に杵を振り下ろし、打音が鳴る
@@ -808,17 +877,13 @@ function fireHit(cyc, idx) {
   if (S.hitLog.length > 1500) S.hitLog.shift();
   cyc._lastHitT = gt;
   S.lastActor = actor;
-  // 音：元のつき手は低い「ぺた」、乱入者は軽い「ぺたん」、群衆は乾いた「とん」
-  const def = defOf(actor);
-  if (actor === 'tsukite') Sound.dosu();
-  else if (def.crowd) Sound.dosu('crowd');
-  else Sound.dosu('intruder');
+  // 音：打音は startPhrase で積んだ拍グリッドの予約（queuePhraseAudio → pumpAudio）が鳴らす。
   sceneState.squish = 1;
   if (last) {
-    // 最後の1打のあと、返しの余白へ。控えめな合図音と「はい」
-    Sound.hai();
+    // 最後の1打のあと、返しの余白へ。「はい」の合図（音は pumpAudio が最後の打音と同時に予約）
     showCue('はい', now, Math.max(260, (cyc.start + cyc.tapAt + 160) - now));
   } else {
+    const def = defOf(actor);
     showCue(actor === 'tsukite' ? 'ぺた' : (def.crowd ? 'とん' : 'ぺたん'), now, 220);
   }
 }
@@ -888,6 +953,7 @@ function beginIntrusion(slotIdx, now) {
   S.chaos = true;
   S.pauseUntil = now + 2200;
   S.cycle = null;
+  S.audioQueue = [];
   // 人数とつき手が変わった → リズムを組み直す
   resetPlanQueue();
   // 乱入者も自分の時計を持つ（入った直後は自分のペースで揺れている）
@@ -965,6 +1031,7 @@ function beginCrowdArrival(now) {
   S.chaos = true;
   S.pauseUntil = now + 1000;
   S.cycle = null;
+  S.audioQueue = [];
   resetPlanQueue();
   // 群衆も自分の時計を持つ
   const b = beatOf(m.key);
@@ -1013,6 +1080,19 @@ function updateGame(now) {
     fireHit(cyc, cyc.nextHitIdx);
     cyc.nextHitIdx++;
   }
+  // 次の小節の音も、境界の手前（AUDIO_LOOKAHEAD_MS 以内）で予定どおりに積んでおく。
+  // こうすると次の小節の先頭の打音も、境界フレームの遅れ（〜1フレーム）ぶん音が遅れず、拍グリッドちょうどに鳴る。
+  // 返し（タップ）の判定が済んでから（＝割り込み到着が確定していない段階では積まない）
+  if (!cyc._nextAudioQueued && cyc.resolved && cyc.nextHitIdx >= cyc.hits.length && S.pendingIntrusion < 0 && !S.pendingCrowd
+      && S.planQueue && S.planQueue.length && (cyc.start + cyc.dur) - now <= AUDIO_LOOKAHEAD_MS) {
+    cyc._nextAudioQueued = true;
+    const np = S.planQueue[0];
+    const st = cyc.start + cyc.dur;
+    for (let i = 0; i < np.hits.length; i++) {
+      S.audioQueue.push({ t: st + np.hits[i].at, kind: 'hit', actor: np.hits[i].actor, last: i === np.hits.length - 1, beatMs: np.beat, phrase: 'pre' + (cyc.seq + 1), at: np.hits[i].at });
+    }
+    np._audioPre = true;
+  }
   if (rel >= cyc.dur) {
     const hitT = cyc.start + cyc.dur; // 次のフレーズの先頭の打音の予定時刻
     if (!cyc.resolved) resolveTurn('caught', now);
@@ -1023,6 +1103,7 @@ function updateGame(now) {
 
 function gameOver() {
   S.playing = false;
+  S.audioQueue = [];
   const bestBefore = Number(store.get(LS.best) || 0);
   const comboBefore = Number(store.get(LS.bestCombo) || 0);
   const newBest = S.count > bestBefore;
@@ -1040,6 +1121,9 @@ function gameOver() {
   el.resCount.textContent = S.count;
   el.resCombo.textContent = S.maxCombo;
   el.resBest.textContent = bestNow;
+  // この回の結果を控え、「Xでシェア」の文面に自動で反映する
+  S.result = { count: S.count, people: totalPeople(), title: ending.title, endingId: ending.id, combo: S.maxCombo };
+  updateShareLink();
 
   const finalActor = S.endActor || S.lastActor || 'tsukite';
   const actor = defOf(finalActor);
@@ -1952,6 +2036,7 @@ function setFrozen(on) {
   } else if (frozenAt) {
     const d = now - frozenAt;
     if (S.cycle) S.cycle.start += d;
+    for (const ev of S.audioQueue) ev.t += d;   // 検証用の凍結中に先予約していた音の時刻もずらす
     if (S.pauseUntil) S.pauseUntil += d;
     if (S.endAt) S.endAt += d;
     if (S.countdown) S.countdown.start += d;
@@ -1976,6 +2061,7 @@ function frame(ts) {
   if (S.screen === 'play') {
     if (!frozenAt) {
       if (S.playing) updateGame(now);
+      if (S.playing) pumpAudio(now);
       if (S.countdown) updateCountdownDom(now);
       // 表示の時間切れ
       if (!el.judge.hidden && now > S.judgeUntil) el.judge.hidden = true;
@@ -2051,6 +2137,7 @@ function bindEvents() {
         S.hiddenAt = performance.now();
         S.cycle = null;
         S.pauseUntil = 0;
+        S.audioQueue = [];
       }
     } else if (S.hiddenPause) {
       S.hiddenPause = false;
@@ -2121,6 +2208,8 @@ window.__MOCHI__ = {
       count: S.count, combo: S.combo, maxCombo: S.maxCombo, lives: S.lives, chaos: S.chaos,
       u: (c && !S.pauseUntil) ? (now - c.start) / c.dur : null,
       kind: c ? c.kind : null,
+      beats: c ? c.beats : null,
+      beat: c ? c.beat : null,
       variant: c ? c.variant : null,
       label: c ? c.label : null,
       seq: c ? c.seq : null,
@@ -2160,6 +2249,9 @@ window.__MOCHI__ = {
       S.chaos = true;
     }
     while (S.nextCrowdAt <= S.count) S.nextCrowdAt += nextCrowdGap();
+    // 先読みを組み直すと、次のフレーズとして先予約していた音（pre...）は使わなくなるので取り除く
+    if (S.cycle) S.audioQueue = S.audioQueue.filter((e) => e.phrase === S.cycle.seq);
+    else S.audioQueue = [];
     resetPlanQueue();
     updateHud(true);
     return S.extras.length;
@@ -2183,7 +2275,9 @@ window.__MOCHI__ = {
     }
     return out;
   },
-  consts() { return { GOOD_HALF, GOOD_MIN_MS, EDGE, CALM_T, LEAD_MS, NOTE_TAIL_MS, TARGET_PCT, PLAN_AHEAD, MIN_TAP_GAP, HIT_MIN_GAP, THREE_BEAT, FOUR_BEAT, HIT_TAIL_MS }; },
+  consts() { return { GOOD_HALF, GOOD_MIN_MS, EDGE, CALM_T, BAR_MS, LEAD_MS, NOTE_TAIL_MS, TARGET_PCT, PLAN_AHEAD, MIN_TAP_GAP, HIT_MIN_GAP, HIT_TAIL_MS, AUDIO_LOOKAHEAD_MS, SHARE_URL }; },
+  audioLog() { return S.audioLog.slice(); },
+  share() { return shareInfo(); },
   gauge() {
     const z = el.timingZone;
     const c = S.cycle;
@@ -2191,8 +2285,10 @@ window.__MOCHI__ = {
       lead: LEAD_MS, goodHalf: GOOD_HALF, goodMinMs: GOOD_MIN_MS, target: TARGET_PCT,
       snap: S.gaugeSnap,
       zone: z ? { left: parseFloat(z.style.left), width: parseFloat(z.style.width), flash: z.classList.contains('flash') } : null,
-      cycle: c ? { start: c.start, dur: c.dur, tapAt: c.tapAt, tapTime: c.start + c.tapAt, returnGap: c.returnGap, kind: c.kind, label: c.label, chainLen: c.hits.length, actor: c.actor } : null,
-      queue: (S.planQueue || []).map((p) => ({ kind: p.kind, variant: p.variant || null, dur: p.dur, tapAt: p.tapAt, returnGap: p.returnGap, chainLen: p.hits.length, hits: p.hits.map((h) => ({ actor: h.actor, at: h.at })) })),
+      cycle: c ? { start: c.start, dur: c.dur, tapAt: c.tapAt, tapTime: c.start + c.tapAt, returnGap: c.returnGap, kind: c.kind, beats: c.beats, beat: c.beat, label: c.label, chainLen: c.hits.length, actor: c.actor, hits: c.hits.map((h) => ({ actor: h.actor, at: h.at })) } : null,
+      queue: (S.planQueue || []).map((p) => ({ kind: p.kind, beats: p.beats, beat: p.beat, variant: p.variant || null, dur: p.dur, tapAt: p.tapAt, returnGap: p.returnGap, chainLen: p.hits.length, hits: p.hits.map((h) => ({ actor: h.actor, at: h.at })) })),
+      domNotes: el.timingNotes ? el.timingNotes.length : 0,
+      offNotes: el.timingNotes ? el.timingNotes.filter((n) => n.classList.contains('off')).length : 0,
       dim: el.timing ? el.timing.classList.contains('dim') : null,
     };
   },

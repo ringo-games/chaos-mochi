@@ -122,6 +122,30 @@ button { font-family: inherit; color: inherit; }
 }
 .btn-primary:active { background: var(--primary-hi); }
 .btn-primary:disabled { background: #b9b5a9; border-color: #b9b5a9; color: #eceae1; }
+/* 結果画面の「Xでシェア」：くすんだベージュ・明朝体の枠のまま、少しだけ濃い縁と紙色 */
+.btn-x {
+  display: inline-flex; align-items: center; justify-content: center;
+  background: rgba(240, 237, 226, .78);
+  border-color: var(--ring);
+  text-decoration: none;
+  font-weight: 600;
+  letter-spacing: .14em;
+}
+.btn-x:active { background: var(--bg-lo); }
+/* OFUSEの応援リンク：枠で飾らず、本文より少し落ち着いた色の控えめな文字リンク（タップ領域は44px） */
+.ofuse-link {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 44px; padding: 0 14px;
+  font-size: 13px; letter-spacing: .12em;
+  color: var(--ink-soft);
+  text-decoration: underline;
+  text-decoration-color: rgba(92, 87, 79, .42);
+  text-underline-offset: 5px;
+  text-decoration-thickness: 1px;
+  cursor: pointer;
+}
+.ofuse-link:active { color: var(--ink); background: var(--bg-lo); }
+.ofuse-link.ofuse-title { margin-top: 14px; font-size: 12.5px; color: var(--ink-faint); }
 
 .record-line {
   margin: 16px 0 0;
@@ -261,6 +285,8 @@ button { font-family: inherit; color: inherit; }
   pointer-events: none;
 }
 .rhythm-chip em { font-style: normal; font-weight: 600; color: #3f4a33; }
+/* 5・6拍子の全部表記（ぺた×5個まで）は、右上の人数表示とぶつからないよう少し詰める */
+.rhythm-chip.long { font-size: 9.5px; letter-spacing: .04em; padding: 1px 6px 2px; }
 .crowd-count.bump { animation: crowdBump 460ms ease-out; }
 @keyframes crowdBump {
   0% { transform: scale(1); color: rgba(44, 42, 38, .64); }
@@ -435,6 +461,17 @@ button { font-family: inherit; color: inherit; }
 }
 .timing-note.beatmark::before { width: 5px; height: 5px; margin-left: -2.5px; top: -4px; }
 .timing-note.beatmark.past { opacity: .32; }
+/* 人数が多い（1拍が短い）とき：隣り合う ぺた の点が重ならないよう細く短くする */
+.timing.dense .timing-note.beatmark {
+  width: 1.5px; height: 9px; margin-left: -.75px; top: 14px;
+  box-shadow: 0 0 0 1px var(--hit-edge);
+}
+.timing.dense .timing-note.beatmark::before { width: 3.5px; height: 3.5px; margin-left: -1.75px; top: -2.5px; }
+.timing.ultra .timing-note.beatmark {
+  width: 1px; height: 7px; margin-left: -.5px; top: 15px;
+  box-shadow: 0 0 0 .5px var(--hit-edge);
+}
+.timing.ultra .timing-note.beatmark::before { width: 2px; height: 2px; margin-left: -1px; top: -1px; box-shadow: none; }
 .timing-note.past { opacity: .5; }
 .timing-note.off { display: none; }
 .timing.dim .timing-note { opacity: .45; }
@@ -517,8 +554,9 @@ button { font-family: inherit; color: inherit; }
   border-radius: 2px;
   box-shadow: 3px 3px 0 rgba(44, 42, 38, .16);
 }
+/* 結果画面：もう一度〜表紙へに加えてXでシェア・OFUSEリンクが入っても 390×844 でスクロールなしに収まるよう少し許める */
 .face-frame-img {
-  width: 236px; height: 236px;
+  width: 200px; height: 200px;
   overflow: hidden;
   border: 1px solid rgba(44,42,38,.35);
   background: #c9c5b7;
@@ -537,13 +575,13 @@ button { font-family: inherit; color: inherit; }
 }
 
 .res-note {
-  margin: 10px 0 0;
+  margin: 8px 0 0;
   min-height: 1.2em;
   font-size: 12px;
   letter-spacing: .1em;
   color: var(--ink-faint);
 }
-.result-inner .menu { margin-top: 14px; }
+.result-inner .menu { margin-top: 12px; gap: 8px; }
 
 /* ============ 図鑑・つきかた ============ */
 .sub-inner {

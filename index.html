@@ -45,6 +45,8 @@
         <span class="series-title">餅つきシリーズ</span>
         <span class="series-sub" id="seriesSub">三人目が来るまで ›</span>
       </button>
+
+      <a class="ofuse-link ofuse-title" id="btnOfuseTitle" href="https://ofuse.me/b8cfc217" target="_blank" rel="noopener noreferrer">つくった人にOFUSEで応援</a>
     </div>
   </section>
 
@@ -119,6 +121,8 @@
 
       <nav class="menu" aria-label="結果メニュー">
         <button type="button" class="btn btn-primary" id="btnRetry">もう一度</button>
+        <a class="btn btn-x" id="btnShareX" href="https://x.com/intent/post" target="_blank" rel="noopener noreferrer">Xでシェア</a>
+        <a class="ofuse-link" id="btnOfuse" href="https://ofuse.me/b8cfc217" target="_blank" rel="noopener noreferrer">応援する（OFUSE）</a>
         <button type="button" class="btn" id="btnResZukan">図鑑</button>
         <button type="button" class="btn" id="btnResTitle">表紙へ</button>
       </nav>
@@ -147,11 +151,11 @@
         <li>杵が上がっているあいだに、餅を返す。<br>下の目盛りの<b>左寄りの的</b>（セージ色）に<b>大きい縦棒の印</b>が重なれば<b>ちょうどいい</b>。</li>
         <li>ずれると<b>はやい</b>／<b>おそい</b>。<br>杵が下りているときに手を出すと<b>はさまれた</b>。</li>
         <li>手は三つ。三回ミスで終わり。</li>
-        <li>八回つくと、<b>三人目</b>が来る。<br>つき手が増えるたび、打つリズムが変わる。<br><b>二人</b>：ぺた・はい（ゆったり）。<br><b>三人</b>：ぺた・ぺた・はい！（二人で小気味よく2連打）。<br><b>四人</b>：ぺた・ぺた・ぺた・はい！（三人で3連打）。<br><b>五人以上</b>：連打リズム（波・タメ・変拍子・ずれ）。<br>十六回で四人目、二十四回で五人目。</li>
+        <li>八回つくと、<b>三人目</b>が来る。<br>人数が増えるたび、拍子が増える。<b>N人＝N拍子</b>。<br><b>2人</b>（2拍子）：ぺた・はい<br><b>3人</b>（3拍子）：ぺた・ぺた・はい<br><b>4人</b>（4拍子）：ぺた・ぺた・ぺた・はい<br><b>5人</b>（5拍子）：ぺた×4・はい　…　<b>10人</b>なら10拍子（ぺた×9・はい）。<br>1小節の長さはどの人数も同じ（1450ms）。その1小節を人数で等分するので、人数が増えるほど「ぺた」が細かくなり、<b>はい</b>はいつも同じ間隔（1450msごと）で回ってくる。<br>十六回で四人目、二十四回で五人目。</li>
         <li>そのあとも、六〜八回つくたびに一人ずつ増えていく。<br>増える人数に<b>上限はない</b>。遠くの列ほど小さく、臼の奥へ何層にも広がり、<br>連打はつき手（つき手・乱入者・群衆）が<b>順番に杵を振り下ろして</b>打つ。</li>
         <li>後ろの列の人も、全員が木の杵を持っている。<br>自分の番でない人たちは、めいめいの間合いで杵を上下させている。</li>
         <li>庭先の右上に、いまいる<b>人数</b>が出る。</li>
-        <li>下の目盛りの印は、<b>右から左へ</b>一定の速さで流れてくる。<br><b>大きい縦棒の印</b>が「返し（はい）」の合図。左寄りの的に届いたら返す。<br>連打の「ぺた」は<b>小さな点</b>で流れてくる（タップしない）。<br>こげ茶は元のつき手、黄土色は乱入者、灰茶は群衆の打音。<br>上の真ん中に、いまの拍パターン（例：ぺた・ぺた・はい）が出る。</li>
+        <li>下の目盛りの印は、<b>右から左へ</b>一定の速さで流れてくる。<br><b>大きい縦棒の印</b>が「返し（はい）」の合図。左寄りの的に届いたら返す。<br>連打の「ぺた」は<b>小さな点</b>で流れてくる（タップしない）。<br>こげ茶は元のつき手、黄土色は乱入者、灰茶は群衆の打音。<br>上の真ん中に、いまの拍子と拍パターン（例：3拍子　ぺた・ぺた・はい）が出る。</li>
         <li>画面のどこでもタップ。パソコンはスペース。<br>右上の「音」で無音に切り替え。</li>
       </ul>
       <figure class="how-figure">
