@@ -85,22 +85,24 @@ function pickEnding(count) {
 }
 
 /* ---------------- 結果のシェア（X） ----------------
-   その回の実際の結果（人数・回数・結末タイトル）を文面に自動で入れる。
-   - 3人以上：『餅をつく』で34人集まって102回つきました。\n「臼のまわりに、全員が集まった」\n<公開URL>
-   - 0回や2人のとき：『餅をつく』で0回でした。\n「見学」\n<公開URL> */
-function shareTextFor(count, people, title) {
+   その回の実際の結果（人数・回数・結末タイトル・臼の中身＝できたものの一言）を文面に自動で入れる。
+   - 3人以上：『餅をつく』で34人集まって102回つきました。\n「臼のまわりに、全員が集まった」\nできたもの：餅ではなかった\n<公開URL>
+   - 0回や2人のとき：『餅をつく』で0回でした。\n「見学」\nできたもの：まだ、米のまま\n<公開URL>
+   結果画面のシェアなので、そのプレイヤーが実際に到達した回の cap だけが出る（表紙・つきかたには出さない）。 */
+function shareTextFor(count, people, title, cap) {
   const head = people > 2
     ? '『餅をつく』で' + people + '人集まって' + count + '回つきました。'
     : '『餅をつく』で' + count + '回でした。';
-  return head + '\n「' + title + '」\n' + SHARE_URL;
+  const made = cap ? '\nできたもの：' + cap : '';
+  return head + '\n「' + title + '」' + made + '\n' + SHARE_URL;
 }
-function shareIntentUrlFor(count, people, title) {
-  return SHARE_BASE + '?text=' + encodeURIComponent(shareTextFor(count, people, title));
+function shareIntentUrlFor(count, people, title, cap) {
+  return SHARE_BASE + '?text=' + encodeURIComponent(shareTextFor(count, people, title, cap));
 }
 function updateShareLink() {
   if (!el.btnShareX) return;
   el.btnShareX.href = S.result
-    ? shareIntentUrlFor(S.result.count, S.result.people, S.result.title)
+    ? shareIntentUrlFor(S.result.count, S.result.people, S.result.title, S.result.cap)
     : SHARE_BASE;
 }
 function shareInfo() {
@@ -114,6 +116,306 @@ function shareInfo() {
     rel: el.btnShareX ? el.btnShareX.getAttribute('rel') : null,
     label: el.btnShareX ? el.btnShareX.textContent : null,
   };
+}
+
+/* ---------------- 結果画像（シェア用カード・Canvas 2D） ----------------
+   1080×1080 の正方形。ゲームと同じくすんだベージュ・明朝体・こげ茶の世界観で、
+   上部に「餅をつく」＋回数（3人以上は人数も控えめに）、中央にその回の臼の中身（assets/mochi_N.jpg）、
+   下部に結末タイトル「…」・「できたもの：cap」・控えめなURLを描く。
+   Web Share API で写真ごと共有 → 非対応・失敗時は <a download> → 最後の逃げ道はプレビューモーダル。 */
+const SHARE_CARD_W = 1080, SHARE_CARD_H = 1080;
+const SHARE_CARD_FILE = 'mochi-result.png';
+const SHARE_CARD_URL_TEXT = 'ringo-games.github.io/chaos-mochi';
+const SHARE_MODAL_IMG_ALT = 'シェア用の結果画像';
+
+function shareFont(weight, size) {
+  let stack = '';
+  try { stack = getComputedStyle(document.documentElement).getPropertyValue('--serif').trim(); } catch (e) { stack = ''; }
+  return weight + ' ' + size + 'px ' + (stack || 'serif');
+}
+function measureSpacedWidth(ctx, text, spacing) {
+  const chars = Array.from(text);
+  let w = 0;
+  for (const ch of chars) w += ctx.measureText(ch).width + spacing;
+  return chars.length ? w - spacing : 0;
+}
+function drawSpaced(ctx, text, x, y, spacing, align) {
+  const chars = Array.from(text);
+  const total = measureSpacedWidth(ctx, text, spacing);
+  let cx = align === 'center' ? x - total / 2 : align === 'right' ? x - total : x;
+  const prevAlign = ctx.textAlign;
+  ctx.textAlign = 'left';
+  for (const ch of chars) {
+    ctx.fillText(ch, cx, y);
+    cx += ctx.measureText(ch).width + spacing;
+  }
+  ctx.textAlign = prevAlign;
+  return total;
+}
+function loadShareImage(file) {
+  return new Promise((resolve, reject) => {
+    const im = new Image();
+    im.onload = () => resolve(im);
+    im.onerror = () => reject(new Error('share card image failed: ' + file));
+    im.src = 'assets/' + file;
+  });
+}
+async function ensureShareFonts() {
+  if (!document.fonts || !document.fonts.load) return;
+  try {
+    await Promise.all([
+      document.fonts.load('600 48px "Shippori Mincho"', '餅をつく回できたもの：「」'),
+      document.fonts.load('400 34px "Shippori Mincho"', '餅をつく回できたもの：「」'),
+    ]);
+  } catch (e) {}
+}
+
+// その回の結果から 1080×1080 のシェア用カードを描く（Promise<HTMLCanvasElement>）
+async function buildShareCardCanvas(result) {
+  const res = result || S.result;
+  if (!res) throw new Error('no result');
+  const mochi = res.mochi || (pickEnding(res.count).mochi);
+  const loaded = await Promise.all([loadShareImage(mochi), ensureShareFonts()]);
+  const im = loaded[0];
+  const canvas = document.createElement('canvas');
+  canvas.width = SHARE_CARD_W; canvas.height = SHARE_CARD_H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2d context failed');
+  const W = SHARE_CARD_W, H = SHARE_CARD_H, CX = W / 2;
+  ctx.textBaseline = 'alphabetic';
+
+  // 背景（くすんだベージュ）と二重の細枠
+  ctx.fillStyle = '#e5e2d5';
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = 'rgba(58,55,51,.55)'; ctx.lineWidth = 3;
+  ctx.strokeRect(30, 30, W - 60, H - 60);
+  ctx.strokeStyle = 'rgba(58,55,51,.22)'; ctx.lineWidth = 1.5;
+  ctx.strokeRect(41, 41, W - 82, H - 82);
+
+  // 上部：餅をつく
+  ctx.fillStyle = '#5c574f';
+  ctx.font = shareFont('600', 38);
+  drawSpaced(ctx, '餅をつく', CX, 118, 14, 'center');
+
+  // 上部：{count}回（3人以上は {people}人 も控えめに横へ）
+  const countText = res.count + '回';
+  const peopleText = res.people > 2 ? res.people + '人' : '';
+  const countSp = 4, peopleSp = 3, gapP = 22;
+  ctx.font = shareFont('600', 96);
+  const countW = measureSpacedWidth(ctx, countText, countSp);
+  let peopleW = 0;
+  if (peopleText) {
+    ctx.font = shareFont('400', 36);
+    peopleW = measureSpacedWidth(ctx, peopleText, peopleSp);
+  }
+  const gx = CX - (countW + (peopleText ? gapP + peopleW : 0)) / 2;
+  ctx.fillStyle = '#2c2a26';
+  ctx.font = shareFont('600', 96);
+  drawSpaced(ctx, countText, gx, 228, countSp, 'left');
+  if (peopleText) {
+    ctx.fillStyle = '#5c574f';
+    ctx.font = shareFont('400', 36);
+    drawSpaced(ctx, peopleText, gx + countW + gapP, 226, peopleSp, 'left');
+  }
+
+  // 中央：その回の臼の中身（額縁のなかの実写写真）
+  const photo = 560;
+  const px = CX - photo / 2;
+  const py = 262;
+  const mat = 14;
+  ctx.fillStyle = 'rgba(44,42,38,.18)';
+  ctx.fillRect(px - mat + 8, py - mat + 8, photo + mat * 2, photo + mat * 2);
+  ctx.fillStyle = '#f0ede2';
+  ctx.fillRect(px - mat, py - mat, photo + mat * 2, photo + mat * 2);
+  ctx.strokeStyle = '#3a3733'; ctx.lineWidth = 2.5;
+  ctx.strokeRect(px - mat, py - mat, photo + mat * 2, photo + mat * 2);
+  const sw = im.naturalWidth || im.width || photo;
+  const sh = im.naturalHeight || im.height || photo;
+  const side = Math.min(sw, sh);
+  ctx.imageSmoothingEnabled = true;
+  if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(im, (sw - side) / 2, (sh - side) / 2, side, side, px, py, photo, photo);
+  ctx.strokeStyle = 'rgba(44,42,38,.35)'; ctx.lineWidth = 1.5;
+  ctx.strokeRect(px, py, photo, photo);
+
+  // 下部：結末タイトル「…」
+  const titleText = '「' + res.title + '」';
+  const titleSpacing = 5;
+  let titleSize = 48;
+  for (; titleSize > 26; titleSize -= 2) {
+    ctx.font = shareFont('600', titleSize);
+    if (measureSpacedWidth(ctx, titleText, titleSpacing) <= 900) break;
+  }
+  ctx.fillStyle = '#2c2a26';
+  ctx.font = shareFont('600', titleSize);
+  drawSpaced(ctx, titleText, CX, 904, titleSpacing, 'center');
+
+  // 下部：できたもの：cap
+  const capText = 'できたもの：' + (res.cap || '');
+  const capSpacing = 3;
+  let capSize = 34;
+  for (; capSize > 20; capSize -= 2) {
+    ctx.font = shareFont('400', capSize);
+    if (measureSpacedWidth(ctx, capText, capSpacing) <= 860) break;
+  }
+  ctx.fillStyle = '#5c574f';
+  ctx.font = shareFont('400', capSize);
+  drawSpaced(ctx, capText, CX, 962, capSpacing, 'center');
+
+  // 下部：控えめなURL
+  ctx.fillStyle = '#8d8779';
+  ctx.font = shareFont('400', 25);
+  drawSpaced(ctx, SHARE_CARD_URL_TEXT, CX, 1020, 1.2, 'center');
+
+  return canvas;
+}
+
+function dataUrlToBlob(dataUrl) {
+  const parts = String(dataUrl).split(',');
+  const mime = (parts[0].match(/:(.*?);/) || [])[1] || 'image/png';
+  const bin = atob(parts[1] || '');
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+function canvasToPngBlob(canvas) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (blob) => { if (!done) { done = true; resolve(blob || null); } };
+    if (canvas.toBlob) {
+      try {
+        canvas.toBlob((blob) => {
+          if (blob) finish(blob);
+          else { try { finish(dataUrlToBlob(canvas.toDataURL('image/png'))); } catch (e) { finish(null); } }
+        }, 'image/png');
+        return;
+      } catch (e) {}
+    }
+    try { finish(dataUrlToBlob(canvas.toDataURL('image/png'))); } catch (e) { finish(null); }
+  });
+}
+
+function shareCardToken(res) {
+  return res ? res.count + ':' + res.people + ':' + res.endingId : '';
+}
+async function buildShareCardReady(res) {
+  const canvas = await buildShareCardCanvas(res);
+  const blob = await canvasToPngBlob(canvas);
+  return { canvas: canvas, blob: blob, token: shareCardToken(res) };
+}
+
+// 結果が出た瞬間に裏で1枚つくっておく（iPhoneの共有シートはタップ直後に呼ぶのがいちばん確実）
+function prepareShareCard() {
+  S.shareCard = null;
+  S.sharePreparing = null;
+  if (!S.result) return;
+  const token = shareCardToken(S.result);
+  const p = buildShareCardReady(S.result).catch(() => null);
+  S.sharePreparing = p;
+  p.then((card) => {
+    if (S.sharePreparing !== p) return;
+    if (card && card.token === token) S.shareCard = card;
+  });
+}
+async function ensureShareCard() {
+  if (!S.result) return null;
+  const token = shareCardToken(S.result);
+  if (S.shareCard && S.shareCard.token === token && S.shareCard.blob) return S.shareCard;
+  if (S.sharePreparing) {
+    try {
+      const card = await S.sharePreparing;
+      if (card && card.token === token && card.blob) { S.shareCard = card; return card; }
+    } catch (e) {}
+  }
+  const card = await buildShareCardReady(S.result).catch(() => null);
+  if (card && card.token === shareCardToken(S.result)) S.shareCard = card;
+  return card;
+}
+
+function setShareImgBusy(busy) {
+  if (!el.btnShareImg) return;
+  el.btnShareImg.disabled = !!busy;
+  el.btnShareImg.classList.toggle('busy', !!busy);
+  el.btnShareImg.textContent = busy ? '準備中…' : '画像で共有';
+}
+
+function downloadShareCard(blob, canvas) {
+  let url = '';
+  let revoke = false;
+  if (blob && window.URL && URL.createObjectURL) {
+    try { url = URL.createObjectURL(blob); revoke = true; } catch (e) { url = ''; }
+  }
+  if (!url && canvas) url = canvas.toDataURL('image/png');
+  if (!url) throw new Error('no image url');
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = SHARE_CARD_FILE;
+  a.rel = 'noopener';
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  try { a.click(); } finally { a.remove(); }
+  if (revoke) setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) {} }, 60000);
+}
+
+function showSharePreview() {
+  if (!el.shareModal) return;
+  const card = S.shareCard;
+  if (card && card.canvas && el.shareModalImg) {
+    try {
+      if (S.sharePreviewUrl) { try { URL.revokeObjectURL(S.sharePreviewUrl); } catch (e) {} S.sharePreviewUrl = ''; }
+      if (card.blob && window.URL && URL.createObjectURL) {
+        S.sharePreviewUrl = URL.createObjectURL(card.blob);
+        el.shareModalImg.src = S.sharePreviewUrl;
+      } else {
+        el.shareModalImg.src = card.canvas.toDataURL('image/png');
+      }
+      el.shareModalImg.alt = SHARE_MODAL_IMG_ALT;
+    } catch (e) {}
+  }
+  el.shareModal.hidden = false;
+}
+function hideSharePreview() {
+  if (el.shareModal) el.shareModal.hidden = true;
+}
+function updateShareUi() {
+  setShareImgBusy(false);
+  hideSharePreview();
+}
+
+// 「画像で共有」：Web Share API（写真＋文面）→ だめなら <a download> → 最後はプレビュー
+async function onShareImgClick() {
+  if (!S.result || S.shareImgBusy) return;
+  S.shareImgBusy = true;
+  setShareImgBusy(true);
+  try {
+    let card = null;
+    try { card = await ensureShareCard(); } catch (e) { card = null; }
+    if (!card || !card.blob) { showSharePreview(); return; }
+    const res = S.result;
+    const file = new File([card.blob], SHARE_CARD_FILE, { type: 'image/png' });
+    const text = shareTextFor(res.count, res.people, res.title, res.cap);
+    const nav = window.navigator || {};
+    let handled = false;
+    if (typeof nav.share === 'function' && typeof nav.canShare === 'function') {
+      let can = false;
+      try { can = !!nav.canShare({ files: [file] }); } catch (e) { can = false; }
+      if (can) {
+        try {
+          await nav.share({ files: [file], text: text, title: '餅をつく' });
+          handled = true;
+        } catch (err) {
+          if (err && err.name === 'AbortError') handled = true; // 共有シートを閉じただけ。静かに戻る
+        }
+      }
+    }
+    if (!handled) {
+      try { downloadShareCard(card.blob, card.canvas); }
+      catch (e) { showSharePreview(); }
+    }
+  } finally {
+    S.shareImgBusy = false;
+    setShareImgBusy(false);
+  }
 }
 
 /* ---------------- ステージの配置（画面に対する割合） ---------------- */
@@ -227,6 +529,8 @@ const el = {
   resTitle: $('resTitle'), resLine: $('resLine'), resCount: $('resCount'), resCombo: $('resCombo'), resBest: $('resBest'),
   resFace: $('resFace'), resFaceCap: $('resFaceCap'), resNote: $('resNote'),
   btnRetry: $('btnRetry'), btnResZukan: $('btnResZukan'), btnResTitle: $('btnResTitle'), btnShareX: $('btnShareX'),
+  btnShareImg: $('btnShareImg'), shareModal: $('shareModal'), shareModalImg: $('shareModalImg'),
+  btnShareModalClose: $('btnShareModalClose'),
   zukanProgress: $('zukanProgress'), zukanGrid: $('zukanGrid'), btnZukanBack: $('btnZukanBack'),
   btnHowBack: $('btnHowBack'),
   ctx: null,
@@ -380,7 +684,11 @@ const S = {
   hitLog: [],             // 打音の記録（検証用）
   audioQueue: [],         // 拍グリッドに合わせて先予約する打音（{ t, kind:'hit', actor, last }）
   audioLog: [],           // 音の予約記録（検証用）
-  result: null,           // 結果画面にいま出している回の結果（{ count, people, title, endingId, combo }）
+  result: null,           // 結果画面にいま出している回の結果（{ count, people, title, cap, mochi, endingId, combo }）
+  shareCard: null,        // 結果画像のできあがり（{ canvas, blob, token }）
+  sharePreparing: null,   // 結果画像を裏でっくっている Promise
+  shareImgBusy: false,
+  sharePreviewUrl: '',
   judgeUntil: 0, cueUntil: 0, captionUntil: 0, tagUntil: 0,
   shakeUntil: 0,
   hiddenPause: false,
@@ -520,6 +828,7 @@ function startGame() {
   S.pendingIntrusion = -1; S.pendingDouble = false; S.lastKind = '';
   S.nextHitActor = 'tsukite'; S.endActor = null; S.hitLog = []; S.tapLog = [];
   S.audioQueue = []; S.audioLog = []; S.result = null; updateShareLink();
+  S.shareCard = null; S.sharePreparing = null; updateShareUi();
   S.lastActor = 'tsukite';
   S.cycle = null;
   S.phraseSeq = 0; S.planIdx = 0; S.planCursor = 0;
@@ -1124,8 +1433,12 @@ function gameOver() {
   el.resCombo.textContent = S.maxCombo;
   el.resBest.textContent = bestNow;
   // この回の結果を控え、「Xでシェア」の文面に自動で反映する
-  S.result = { count: S.count, people: totalPeople(), title: ending.title, endingId: ending.id, combo: S.maxCombo };
+  S.result = {
+    count: S.count, people: totalPeople(), title: ending.title, cap: ending.cap,
+    mochi: ending.mochi, endingId: ending.id, combo: S.maxCombo,
+  };
   updateShareLink();
+  prepareShareCard();
 
   // 結果画面の写真は「その回の臼の中身」（8段階）。最後のつき手の顔は出さない。
   el.resFaceCap.textContent = ending.cap;
@@ -2068,6 +2381,9 @@ function bindEvents() {
   el.btnRetry.addEventListener('click', () => { startGame(); });
   el.btnResZukan.addEventListener('click', () => { Sound.click(); S.zukanBack = 'result'; showScreen('zukan'); });
   el.btnResTitle.addEventListener('click', () => { Sound.click(); showScreen('title'); });
+  if (el.btnShareImg) el.btnShareImg.addEventListener('click', () => { Sound.click(); onShareImgClick(); });
+  if (el.btnShareModalClose) el.btnShareModalClose.addEventListener('click', hideSharePreview);
+  if (el.shareModal) el.shareModal.addEventListener('click', (e) => { if (e.target === el.shareModal) hideSharePreview(); });
 
   el.btnMute.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -2248,6 +2564,36 @@ window.__MOCHI__ = {
   consts() { return { GOOD_HALF, GOOD_MIN_MS, EDGE, CALM_T, BAR_MS, LEAD_MS, NOTE_TAIL_MS, TARGET_PCT, PLAN_AHEAD, MIN_TAP_GAP, HIT_MIN_GAP, HIT_TAIL_MS, AUDIO_LOOKAHEAD_MS, SHARE_URL }; },
   audioLog() { return S.audioLog.slice(); },
   share() { return shareInfo(); },
+  shareText(count, people, title, cap) { return shareTextFor(count, people, title, cap); },
+  endingFor(count) {
+    const e = pickEnding(count);
+    return { id: e.id, title: e.title, cap: e.cap, mochi: e.mochi, line: e.line, range: e.range };
+  },
+  shareImg() {
+    const token = shareCardToken(S.result);
+    return {
+      busy: !!S.shareImgBusy,
+      ready: !!(S.shareCard && S.shareCard.token === token && S.shareCard.blob),
+      blobSize: S.shareCard && S.shareCard.blob ? S.shareCard.blob.size : 0,
+      label: el.btnShareImg ? el.btnShareImg.textContent : null,
+      disabled: el.btnShareImg ? el.btnShareImg.disabled : null,
+      modalOpen: !!(el.shareModal && !el.shareModal.hidden),
+    };
+  },
+  async shareCard(override) {
+    const res = override || S.result;
+    if (!res) throw new Error('no result');
+    const canvas = await buildShareCardCanvas(res);
+    const blob = await canvasToPngBlob(canvas);
+    const dataUrl = canvas.toDataURL('image/png');
+    return {
+      ok: !!blob && blob.size > 0, width: canvas.width, height: canvas.height,
+      blobType: blob ? blob.type : '', blobSize: blob ? blob.size : 0,
+      pngBytes: Math.floor((dataUrl.length - dataUrl.indexOf(',') - 1) * 3 / 4),
+      count: res.count, people: res.people, title: res.title, cap: res.cap, mochi: res.mochi,
+      dataUrl: dataUrl,
+    };
+  },
   gauge() {
     const z = el.timingZone;
     const c = S.cycle;

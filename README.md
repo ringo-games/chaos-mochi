@@ -53,11 +53,16 @@
 - 図鑑（`renderZukan`）のサムネイルも同じ8枚。未発見のカードは臼のシルエット（CSSのインラインSVG）＋「？」＋「？？？」＋回数だけを見せて、何が入るかは見せない。
 - 最後のつき手（`S.endActor`：最後の打音を落とした人）は状態として記録だけ残す（結果画面には出さない）。
 - 「つきかた」画面（`#screen-howto`）はネタバレなしのスリムな6項目（基本／ミス／人／拍子／餅／操作）。餅の項目は「終わったときの回数で、臼の中身が図鑑に残る。」だけで、途中から餅でなくなることは書かない。
-- 結果画面の **「Xでシェア」**（`#btnShareX`、`もう一度` のすぐ下）は、`https://x.com/intent/post?text=...` を新しいタブ（`target="_blank" rel="noopener noreferrer"`）で開く。文面はその回の結果が自動で入る：
-  - 3人以上のとき：`『餅をつく』で34人集まって102回つきました。` ＋ 改行 ＋ `「結末タイトル」` ＋ 改行 ＋ `https://ringo-games.github.io/chaos-mochi/`
-  - 0回や2人のとき：`『餅をつく』で0回でした。` ＋ 改行 ＋ `「結末タイトル」` ＋ 改行 ＋ 同じ公開URL
-  - `encodeURIComponent` で日本語・記号を正しくエンコード。Xへの自動投稿はしない。
-- **OFUSEの応援リンク**：結果画面の「Xでシェア」のすぐ下に `応援する（OFUSE）`（`#btnOfuse`）、表紙のいちばん下（シリーズカードの下）に `つくった人にOFUSEで応援`（`#btnOfuseTitle`）を置いた。どちらも `https://ofuse.me/b8cfc217` へ `target="_blank" rel="noopener noreferrer"` で開く、枠なしの控えめな文字リンク（タップ領域44px）。結果画面に5項目が並んでも 390×844 でスクロールなしに収まるよう、臼の中身の写真の額を 212×212 にし、メニューの間隔を詰めた。
+- 結果画面の **「Xでシェア」**（`#btnShareX`、`もう一度` のすぐ下の横並び2ボタンの左）は、`https://x.com/intent/post?text=...` を新しいタブ（`target="_blank" rel="noopener noreferrer"`）で開く。文面はその回の結果と **`cap`（「臼の中身＝できたもの」の一言）** が自動で入る：
+  - 3人以上のとき：`『餅をつく』で34人集まって102回つきました。` ＋ 改行 ＋ `「結末タイトル」` ＋ 改行 ＋ `できたもの：{cap}` ＋ 改行 ＋ `https://ringo-games.github.io/chaos-mochi/`
+  - 0回や2人のとき：`『餅をつく』で0回でした。` ＋ 改行 ＋ `「結末タイトル」` ＋ 改行 ＋ `できたもの：{cap}` ＋ 改行 ＋ 同じ公開URL
+  - `encodeURIComponent` で日本語・記号を正しくエンコード。Xへの自動投稿はしない。`cap` は結果画面のシェアなので、その回に実際に到達した回の一言だけが出る（表紙・つきかた・プレイ中はネタバレしない）。
+- 結果画面の **「画像で共有」**（`#btnShareImg`、`Xでシェア` の隣）：結果が出た瞬間に Canvas 2D で **1080×1080 のシェア用リザルトカード** を裏で1枚つくっておき（`buildShareCardCanvas`）、タップすると
+  - **Web Share API** 対応（`navigator.canShare({ files: [file] })` が真の iPhone Safari 等）：`navigator.share({ files: [file], text: shareText, title: '餅をつく' })` で、写真（`mochi-result.png`）とXの文面をそのまま共有シートへ。共有シートを閉じただけ（`AbortError`）は何もしない。
+  - **非対応ブラウザ / 失敗時 / PickleミニアプリWebView内**：`blob:` URL の `<a download="mochi-result.png">` をクリックハンドラ内で起動（mini-appでは共有シートが開く）。
+  - それもかなわないときだけ、控えめなプレビューモーダル（「画像を長押しして保存」）を出す。
+  - カードの中身はゲームと同じ世界観：`#e5e2d5` の背景に二重の細枠、明朝体・こげ茶文字。上に `餅をつく` ＋ `{count}回`（3人以上は `{people}人` も控えめに横へ）、中央にその回の `assets/mochi_{0..7}.jpg` を額縁のなかに大きく、下に `「{title}」` ＋ `できたもの：{cap}` ＋ 控えめなURL `ringo-games.github.io/chaos-mochi`（長いタイトルは自動で縮小）。
+- **OFUSEの応援リンク**：結果画面の横並び2ボタンのすぐ下に `応援する（OFUSE）`（`#btnOfuse`）、表紙のいちばん下（シリーズカードの下）に `つくった人にOFUSEで応援`（`#btnOfuseTitle`）を置いた。どちらも `https://ofuse.me/b8cfc217` へ `target="_blank" rel="noopener noreferrer"` で開く、枠なしの控えめな文字リンク（タップ領域44px）。結果画面は `もう一度`→`Xでシェア｜画像で共有`（横並び・各48px）→`OFUSE`→`図鑑`→`表紙へ` の6項目を 390×844 でスクロールなしに収めるよう、臼の中身の額を 212×212 にし、上下の余白を詰めている（50回の2行タイトルでも収まる）。
 - 結末は8種類（図鑑）。見た結末と最高記録は `localStorage` に1項目1キーで保存。
 
 | キー | 内容 |
@@ -74,7 +79,7 @@
 ```
 index.html      画面（表紙 / プレイ / 結果 / 図鑑 / つきかた）
 style.css       くすんだベージュ #e5e2d5 と明朝体のUI（iOS内蔵 Hiragino Mincho ProN 優先）
-game.js         ゲーム進行・Canvas 2D レンダラー・Web Audio 効果音
+game.js         ゲーム進行・Canvas 2D レンダラー・Web Audio 効果音・結果シェアカード（1080×1080）生成
 fonts/          Shippori Mincho のサブセット woff2（OFL.txt 同梱・Hiragino が無い環境向け）
 assets/         実写風の顔デカール・背景・石臼・餅・木目などのテクスチャ
 ```
